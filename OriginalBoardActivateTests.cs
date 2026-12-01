@@ -7,6 +7,7 @@ namespace OfflineEngine
     public static class OriginalBoardActivateTests
     {
         private const int Leviathan = 1427457192, Mudcrab = 620729069, Rage = 1055804545;
+        private const int Scholar = -1077442028;
         private const int Captain = 1322155544, Draugr = -481674007, Reinforcements = 398739133, Conflict = -1574884301, Wraithguard = 1839123663, Ravaging = 472460151, Vitality = 1469820870;
 
         public static void Run(GameConfiguration config, Action<string,Action> test)
@@ -81,9 +82,21 @@ namespace OfflineEngine
                         ServerCard full = g.CreateId(id, GameZoneName.CreatureBoard, 0, g.One);
                         for (int n = 0; n < 3; n++) g.CreateId(Leviathan, GameZoneName.CreatureBoard, 0, g.One);
                         Fire(g, full, OriginalBoardTokenRules.TriggerOf(id));
-                        Require(Count(g, g.One, token, 0) + Count(g, g.One, token, 1) == 0, "Board token entered a full lane: " + id);
+                        Require(Count(g, g.One, token, 0) == 0 && Count(g, g.One, token, 1) == (id == Scholar ? 1 : 0),
+                            "Board token fallback differs when the source lane is full: " + id);
                     }
                 }
+            });
+
+            test("conjuration-scholar-no-token-when-both-lanes-are-full", delegate {
+                EngineTests.Fixture f = new EngineTests.Fixture(config);
+                int token = OriginalBoardTokenRules.TokenId(config, Scholar);
+                ServerCard scholar = f.CreateId(Scholar, GameZoneName.CreatureBoard, 0, f.One);
+                for (int n = 0; n < 3; n++) f.CreateId(Leviathan, GameZoneName.CreatureBoard, 0, f.One);
+                for (int n = 0; n < 4; n++) f.CreateId(Leviathan, GameZoneName.CreatureBoard, 1, f.One);
+                Fire(f, scholar, EffectTriggerType.Summon);
+                Require(Count(f, f.One, token, 0) + Count(f, f.One, token, 1) == 0,
+                    "Frost Atronach appeared with both friendly lanes full.");
             });
 
             test("original-board-token-real-play-death-and-fill-lane", delegate {

@@ -7,7 +7,7 @@ namespace OfflineEngine
     // Reconstructed absent per-card "Summon a <token>" wrappers from exact installed text, not recovered server graphs.
     // Tokens are created on the board by intact native PlayerActions.CreateToken; placement uses native InsertPosition:
     // Relative to Self's BoardLaneIndex (same/other lane; retained after death for Last Gasp), Constant Left/Right for
-    // "in each lane", Selected + FillLane for "Fill a lane". A full lane yields no token (native FindInsertionPosition).
+    // "in each lane", Selected + FillLane for "Fill a lane". Same-lane summons can opt into the native other-lane fallback.
     // Token identity: the card's surviving original CardReferences when present; otherwise the unique installed
     // creature with the exact text name, checked against the text's power/health. Never invented.
     public static class OriginalBoardTokenRules
@@ -16,15 +16,16 @@ namespace OfflineEngine
         private sealed class Entry
         {
             public int Id, Attack, Health; public EffectTriggerType Trigger; public Place Place; public string Token; public bool Referenced; public string Hash;
-            public Entry(int id, EffectTriggerType trigger, Place place, string token, int attack, int health, bool referenced, string hash)
-            { Id = id; Trigger = trigger; Place = place; Token = token; Attack = attack; Health = health; Referenced = referenced; Hash = hash; }
+            public readonly bool UseOtherLaneIfFull;
+            public Entry(int id, EffectTriggerType trigger, Place place, string token, int attack, int health, bool referenced, string hash, bool useOtherLaneIfFull = false)
+            { Id = id; Trigger = trigger; Place = place; Token = token; Attack = attack; Health = health; Referenced = referenced; Hash = hash; UseOtherLaneIfFull = useOtherLaneIfFull; }
         }
         private const EffectTriggerType Summon = EffectTriggerType.Summon, LastGasp = EffectTriggerType.LastGaspTrigger, Play = EffectTriggerType.ActionEffect;
         private static readonly Entry[] entries = new Entry[] {
             new Entry(1322155544, Summon, Place.SameLane, "Northpoint Herald", 0, 4, false, "E9A49A11D54BE7EE42FC40BBD529C639D979B72DF3D17BFA3DF2360521D05BF3"), // Northpoint Captain
             new Entry(-498166336, Summon, Place.SameLane, "Snow Fox", 2, 3, false, "14662E357CE21C296E87F3238AE07D86E2E799922ABE537187CED7BB9BDE9808"), // Wild Spriggan
             new Entry(1413311580, Summon, Place.SameLane, "Imperial Grunt", 1, 1, false, "FB372B672029A47F23E58122B7A6CBA7CF603727C77BE5F795693F812A3B11FA"), // Rising Legate
-            new Entry(-1077442028, Summon, Place.SameLane, "Frost Atronach", 5, 5, true, "02DCBCC916177A58A3EECB0015C2CF606FB1EEE89FF5B677631F44526C61DE0C"), // Conjuration Scholar
+            new Entry(-1077442028, Summon, Place.SameLane, "Frost Atronach", 5, 5, true, "02DCBCC916177A58A3EECB0015C2CF606FB1EEE89FF5B677631F44526C61DE0C", useOtherLaneIfFull: true), // Conjuration Scholar
             new Entry(775516546, Summon, Place.OtherLane, "Young Wolf", 1, 1, false, "507AF18E88F96E922E3A9D99C939B88CDA6BD998FCC083176D0535F6BE630214"), // Pack Wolf
             new Entry(677816908, Summon, Place.EachLane, "Flame Atronach", 5, 3, true, "A78FDEF97F2EB9356DC078C9673B782881C4192331EC5ED0EB5A23AE82951EF2"), // Expert Atromancer
             new Entry(-481674007, LastGasp, Place.SameLane, "Skeleton", 1, 1, false, "5C4B92E21806A754F843F2B20C9938057A3B7299F5EAC2FDFF775672F32B35D9"), // Deathless Draugr
@@ -172,7 +173,7 @@ namespace OfflineEngine
             Effect effect = new Effect();
             switch (e.Place)
             {
-                case Place.SameLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.SameLane, Lhs = CardRole.Self, InsertionType = CardInsertionType.Bottom }, false)); break;
+                case Place.SameLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.SameLane, Lhs = CardRole.Self, InsertionType = CardInsertionType.Bottom, UseOtherLaneIfFull = e.UseOtherLaneIfFull }, false)); break;
                 case Place.OtherLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.OtherLane, Lhs = CardRole.Self, InsertionType = CardInsertionType.Bottom }, false)); break;
                 case Place.EachLane:
                     effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Constant, Lane = LaneIndexEnum.Left, InsertionType = CardInsertionType.Bottom }, false));
