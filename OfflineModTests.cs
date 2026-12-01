@@ -228,6 +228,22 @@ namespace OfflineEngine
                 Require(info.OptionalCreatureBoardOverride[0] != null && info.OptionalCreatureBoardOverride[0].LaneOverrides.Count == 2
                     && info.OptionalCreatureBoardOverride[1].LaneOverrides.Count == 2, "Mode lanes not built.");
             });
+            test("mod-game-mode-two-six-library-and-jail", delegate {
+                OfflineModes.Mode mode = new OfflineModes.Mode();
+                mode.LaneTypes.AddRange(new[] { "Library", "Jail" });
+                mode.LaneSizes.AddRange(new[] { 2, 6 });
+                MatchConfiguration.StartInfo info = new MatchConfiguration.StartInfo();
+                OfflineModes.AddLanes(info, mode);
+                foreach (GameZoneOverride board in info.OptionalCreatureBoardOverride)
+                {
+                    SizedCardLane library = (SizedCardLane)board.LaneOverrides[0].Lane;
+                    SizedCardLane jail = (SizedCardLane)board.LaneOverrides[1].Lane;
+                    Require(library.GetCardLaneType() == CardLaneType.Library && library.Capacity == 2
+                        && jail.GetCardLaneType() == CardLaneType.Jail && jail.Capacity == 6
+                        && jail.GetExtraCardLaneType() == CardLaneType.None,
+                        "Expected two-slot Library and six-slot Jail without an inherited lane rule.");
+                }
+            });
             test("fair-play-loopback-only", delegate {
                 Require(OfflineFairPlay.IsLocal("127.0.0.1") && OfflineFairPlay.IsLocal("localhost") && OfflineFairPlay.IsLocal("::1")
                     && !OfflineFairPlay.IsLocal("10.0.0.5") && !OfflineFairPlay.IsLocal("game.example.com"), "Loopback check wrong.");

@@ -175,6 +175,20 @@ namespace OfflineEngine
             List<string> types = new List<string>(m.LaneTypes);
             if (types.Count == 1) types.Add("Default");
             Simulation.AddCustomLanesToStartInfo(types, sizes, null, null, info);
+            // The native helper stacks special rules on the template's Shadow lane.
+            // An explicitly configured Jail must be Jail alone for its play restriction.
+            for (int side = 0; side < info.OptionalCreatureBoardOverride.Length; side++)
+            {
+                GameZoneOverride board = info.OptionalCreatureBoardOverride[side];
+                if (board == null) continue;
+                for (int lane = 0; lane < m.LaneTypes.Count && lane < board.LaneOverrides.Count; lane++)
+                {
+                    if (types[lane] != "Jail") continue;
+                    ICardLane jail = board.LaneOverrides[lane].Lane;
+                    jail.SetCardLaneType(CardLaneType.Jail);
+                    jail.SetExtraCardLaneType(CardLaneType.None);
+                }
+            }
             currentLanes = new CardLaneType[m.LaneTypes.Count];
             for (int i = 0; i < currentLanes.Length; i++) currentLanes[i] = (CardLaneType)Enum.Parse(typeof(CardLaneType), m.LaneTypes[i]);
         }

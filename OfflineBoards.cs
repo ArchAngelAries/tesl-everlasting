@@ -52,6 +52,23 @@ namespace OfflineEngine
             harmony.Patch(AccessTools.Method(typeof(PlaymatSelector), "SetRandomPlaymat"), new HarmonyMethod(typeof(OfflineBoards).GetMethod("RandomPrefix")), null, null, null, null);
             harmony.Patch(AccessTools.Method(typeof(PlaymatSelector), "ChangePlaymat"), new HarmonyMethod(typeof(OfflineBoards).GetMethod("ChangePrefix")), null, null, null, null);
             harmony.Patch(AccessTools.Method(typeof(PlaymatSelector), "Update"), null, new HarmonyMethod(typeof(OfflineBoards).GetMethod("UpdatePostfix")), null, null, null);
+            harmony.Patch(AccessTools.Method(typeof(BoardState), "LayoutCreatureBoardLanes"), null,
+                new HarmonyMethod(typeof(OfflineBoards).GetMethod("AlignLaneDivider")), null, null, null);
+        }
+
+        public static void AlignLaneDivider(BoardState __instance, List<GameBoardLane> __0, PlayerControllerType __1)
+        {
+            if (__1 != PlayerControllerType.Player || __instance.FxObjects == null) return;
+            GameObject line = __instance.FxObjects.centerLine;
+            if (line == null) return;
+            OfflineLaneDivider alignment = line.GetComponent<OfflineLaneDivider>();
+            if (OfflineModes.Active == null || __0.Count != 2 || __0[0].MaxItemCount != 2 || __0[1].MaxItemCount != 6)
+            {
+                if (alignment != null) alignment.enabled = false;
+                return;
+            }
+            if (alignment == null) alignment = line.AddComponent<OfflineLaneDivider>();
+            alignment.SetLanes(__0[0], __0[1]);
         }
 
         // The board shown now (or about to be): music can follow it (OfflineMusic "Board:<mod>/<board>").
