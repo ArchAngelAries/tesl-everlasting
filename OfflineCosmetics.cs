@@ -48,7 +48,8 @@ namespace OfflineEngine
                 if (title == null || string.IsNullOrEmpty(title.ResourceId.UniqueName)) continue;
                 keys.Add(title.ResourceId.UniqueName); ids[title.ResourceId.UniqueName] = title.ResourceId.Id;
                 string raw = title.Title.RawKey;
-                string text = string.IsNullOrEmpty(raw) || LocalizationManager.Instance == null ? null : LocalizationManager.Instance.GetText(raw);
+                string text = OfflineMods.Text(raw);   // mod and extension titles (ENG-20 N2) by their own text, in any mode
+                if (text == null) text = string.IsNullOrEmpty(raw) || LocalizationManager.Instance == null ? null : LocalizationManager.Instance.GetText(raw);
                 if (!string.IsNullOrEmpty(text)) names[text.Trim().ToLowerInvariant()] = title.ResourceId.UniqueName;
                 names[title.ResourceId.UniqueName.ToLowerInvariant()] = title.ResourceId.UniqueName;
             }
@@ -186,7 +187,10 @@ namespace OfflineEngine
         public static List<GenericInventory.CategoryData> Categories(OfflinePlayerStateData d)
         {
             List<GenericInventory.CategoryData> list = new List<GenericInventory.CategoryData>();
-            GenericInventory.CategoryData titles = Category(TitleCategory, d.GetSelected(TitleCategory) ?? "");
+            // a selected title that no longer exists (its mod or extension removed) is reported as none: a vanilla profile
+            string selectedTitle = d.GetSelected(TitleCategory) ?? "";
+            if (selectedTitle.Length > 0 && !titleKeys.Contains(selectedTitle)) selectedTitle = "";
+            GenericInventory.CategoryData titles = Category(TitleCategory, selectedTitle);
             foreach (string key in titleKeys) (d.ownedTitles.Contains(key) || OfflineTitles.IsStarting(key) ? titles.available : titles.locked).Add(key);
             list.Add(titles);
             GenericInventory.CategoryData backs = Category(CardBackCategory, d.GetSelected(CardBackCategory) ?? DefaultCardBack);

@@ -1,0 +1,398 @@
+{
+ "ResourceId": {
+  "Id": -759537790,
+  "UniqueName": "blood-hound",
+  "CompletionType": "Complete"
+ },
+ "Production": true,
+ "Name": "Blood Hound",
+ "NameKey": {
+  "RawKey": "mod.forge-rules-test.blood-hound.title"
+ },
+ "Definition": "Creature",
+ "Description": "Ignores Guards.",
+ "DescriptionKey": {
+  "RawKey": "mod.forge-rules-test.blood-hound.text"
+ },
+ "AdditionalSearchTokensKey": {
+  "RawKey": ""
+ },
+ "Image": "Mods/forge-rules-test/blood-hound",
+ "PermanentHangers": [],
+ "MechanicsEntries": [],
+ "CardReferences": [],
+ "HuntTypes": [],
+ "Source": "Normal",
+ "SourceString": {
+  "RawKey": null
+ },
+ "AvailabilityString": {
+  "RawKey": null
+ },
+ "UpgradesInto": [],
+ "AlternateOfCard": {
+  "resourceId": 0
+ },
+ "IneligibleForRandomPools": false,
+ "InvalidArenaPick": false,
+ "SeasonId": 0,
+ "ExportCode": "~d2ba5f82",
+ "CanBeFirstEverSoloPick": false,
+ "PlayCardVO": "fifth_legion_trainer_enter_play",
+ "DeathCardVO": "breton_female_a_death",
+ "AttackCardVO": "fifth_legion_trainer_attack",
+ "HitCardVO": "breton_female_a_hit",
+ "SuccessCardVO": null,
+ "FailureCardVO": null,
+ "Unique": false,
+ "MaxCopies": 3,
+ "MobilizeRecruitId": {
+  "CardIdReference": 0
+ },
+ "DefaultRareAttributes": [],
+ "PlayRequirements": {
+  "PlayerRequirements": []
+ },
+ "BetrayRequirements": {
+  "PlayerRequirements": []
+ },
+ "PlayWeight": {
+  "CommonWeights": [],
+  "LocalWeights": []
+ },
+ "ActionPlayInformation": [],
+ "AttackRequirements": {
+  "PlayerRequirements": [],
+  "CardRequirements": [],
+  "LaneRequirements": []
+ },
+ "StrongHintRequirements": {
+  "PlayerRequirements": [],
+  "CardRequirements": [],
+  "LaneRequirements": []
+ },
+ "CardFxRelations": [],
+ "Rarity": "Rare",
+ "ActivatedAbility": {
+  "TargetingType": "NoTarget",
+  "TargetSelectors": [],
+  "AbilityGroups": []
+ },
+ "Subtypes": [
+  "Imperial",
+  "Willpower"
+ ],
+ "ArenaDraftSubtypes": [],
+ "TriggeredEffects": [],
+ "Auras": [],
+ "DoubleCardReferences": [],
+ "DynamicTextAssignments": [],
+ "ImageScale": 1.12,
+ "ImageOffsetX": -0.064,
+ "ImageOffsetY": 0.003,
+ "HangerImageScale": 1.0,
+ "HangerImageOffsetX": 0.0,
+ "HangerImageOffsetY": -0.0,
+ "HistoryLogItemImageScale": 1.75,
+ "HistoryLogItemImageOffsetX": 0.0,
+ "HistoryLogItemImageOffsetY": -0.375,
+ "ListImageScale": 1.0,
+ "ListImageOffsetX": 0.12,
+ "ListImageOffsetY": -0.35,
+ "IsPremiumOnly": false,
+ "ContentPackIndex": 0,
+ "AllowContentPackOverride": false,
+ "EntityAttributes": [
+  {
+   "Value": 2,
+   "Name": "ManaCost",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 2,
+   "Name": "Attack",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 2,
+   "Name": "MaxHealth",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Charge",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Taunt",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Deathtouch",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CannotAttack",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Immune",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Freeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "DamageAvatarOfAttackedCreature",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": true,
+   "Name": "IgnoreTaunt",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Untouchable",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "FirstStrike",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Unstoppable",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Prophecy",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Ward",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Breakthrough",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Cover",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Regenerate",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToLethal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSilence",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackOtherLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackFriendlies",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 1,
+   "Name": "NumAttacksPerTurn",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Wounded",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Drain",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToCover",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyActionTargeting",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToActionDamage",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSupportDamage",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyDragons",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "Rally",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "ExaltCost",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Exalted",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyCliffCreatures",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanOnlyAttackCreatures",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "GuardsBothLanes",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "MoveToAttackOtherLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Reanimated",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "PermFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "IceFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "WebFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneMusic",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "BoardSplash",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "DrainOnBothTurns",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "PreventOpponentManaPlay",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToWounded",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToBanish",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSteal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackFriendFace",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Colossal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanBeAttackedFromAnyLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyKeywords",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "OblivionGateLevel",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "SlayOnBothTurns",
+   "$type": "SPTESL.BoolAttribute"
+  }
+ ],
+ "_mod": {
+  "mod": "forge-rules-test",
+  "template": 174504504,
+  "template_name": "Fifth Legion Trainer",
+  "rules_from": null,
+  "abilities": [],
+  "keywords": {
+   "Ignores Guards": true
+  },
+  "created": "2026-11-29T16:06:33"
+ }
+}

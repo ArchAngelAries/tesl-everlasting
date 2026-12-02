@@ -1,0 +1,18 @@
+{
+ "format": 1,
+ "titles": [
+  {
+   "id": "thane",
+   "name": "Thane of the Test Hold",
+   "description": "Granted at the start.",
+   "rarity": "Epic",
+   "starting": true
+  },
+  {
+   "id": "dragonborn",
+   "name": "the Test Dragonborn",
+   "description": "Win 500 games.",
+   "rarity": "Legendary"
+  }
+ ]
+}

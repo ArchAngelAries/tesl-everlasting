@@ -98,6 +98,7 @@ namespace OfflineEngine
             OfflinePackService.Register(OfflineLocalServices.Instance, state);
             OfflineArenaService.Register(OfflineLocalServices.Instance, state);
             OfflineQuestService.Register(OfflineLocalServices.Instance, state);
+            OfflineNativeKit.Install(OfflineLocalServices.Instance);   // ENG-20 N3: stats/fetch rows
             OfflineRankedService.Register(OfflineLocalServices.Instance, state);
             OfflineNativeMatch.Register(OfflineLocalServices.Instance, state, exportDirectory, harmony, host);
             Prefix(harmony, typeof(FetchConfig), "StartProcess", "UseLocalConfig", Priority.Last);
@@ -117,6 +118,10 @@ namespace OfflineEngine
             OfflineMods.Install(harmony);
             OfflineDeckGuards.Install(harmony);   // decks with cards the game does not have now (ENG-45)
             OfflineStories.Install(harmony);
+            OfflineNativeUi.Install(harmony);
+            OfflineNativeKitWindows.Install(harmony);   // ENG-20 N1 window buttons
+            OfflineNativeKitChoice.Install(harmony);    // ENG-20 N6 choice window
+            OfflineNativeKitSettings.Install(harmony);  // ENG-20 N4 settings rows
             OfflineFairPlay.Install(harmony);
             OfflineEmotes.Install(harmony, host);
             OfflineBoards.Install(harmony);
@@ -227,6 +232,7 @@ namespace OfflineEngine
             yield return null;   // one startup step per frame (no single long freeze)
             OfflineGraphics.Timed("OfflineQuestService.Publish", delegate { OfflineQuestService.Publish(SPTESL.GameManager.Instance.Config, Path.Combine(exportDirectory, "native-quest-goals.tsv")); });
             yield return null;   // one startup step per frame (no single long freeze)
+            OfflineGraphics.Timed("OfflineNativeKit.InjectTitles", delegate { OfflineNativeKit.InjectTitles(SPTESL.GameManager.Instance.Config); });
             OfflineGraphics.Timed("OfflineCosmetics.Publish", delegate { OfflineCosmetics.Publish(SPTESL.GameManager.Instance.Config, Path.Combine(exportDirectory, "native-titles.tsv")); });
             yield return null;   // one startup step per frame (no single long freeze)
             OfflineGraphics.Timed("OfflineRankedService.PublishMonthlies", delegate { OfflineRankedService.PublishMonthlies(SPTESL.GameManager.Instance.Config); });
@@ -487,6 +493,27 @@ namespace OfflineEngine
                     MenuButtonNames = new string[0];
                     ModeDiagnostic = true;
                 }
+                if (arg == "--tesl-offline-native-menu=modscreen")
+                {   // FRG-8: a mod's own entry on the Solo Play landing (ui/menus.json written by TESL Forge), its screen, a tile that
+                    // opens a second screen, and a mode tile there; then the deck picker and the match as "modmenu"
+                    MenuLabels = new string[] { "PLAY", "SOLO PLAY", "CHALLENGES", "HARDER", "BRAWL AGAIN" };
+                    MenuButtonNames = new string[0];
+                    ModeDiagnostic = true; OfflineNativeUi.BackCheck = true;
+                }
+                if (arg == "--tesl-offline-native-menu=modmenu")
+                {   // ENG-20: the native GAME MODES tile on the Solo Play landing, then the mode's tile (first page) and the game's
+                    // own deck picker; the mode's setup is recorded like "mode" (mode-check.tsv), the menu tree in native-ui-hierarchy.tsv
+                    MenuLabels = new string[] { "PLAY", "SOLO PLAY", "GAME MODES", "SKYRIM BRAWL" };
+                    MenuButtonNames = new string[0];
+                    ModeDiagnostic = true; OfflineNativeUi.BackCheck = true;
+                }
+                if (arg == "--tesl-offline-native-menu=modmenu-pages")
+                {   // ENG-20: more modes than the panel has slots: MORE pages on, a mode with difficulty "chosen" opens the real
+                    // difficulty panel (ADEPT), then the deck picker and the match
+                    MenuLabels = new string[] { "PLAY", "SOLO PLAY", "GAME MODES", "MORE", "ADEPT", "CHOSEN TRIAL" };
+                    MenuButtonNames = new string[0];
+                    ModeDiagnostic = true; OfflineNativeUi.DifficultyBackCheck = true; OfflineNativeUi.PlayWinBackCheck = true;
+                }
                 if (arg == "--tesl-offline-native-menu=opponent")
                 {   // practice match against the sample mod opponent Greybeard Elder; frames and setup recorded like "mode"
                     MenuLabels = new string[] { "PLAY", "SOLO PLAY", "PRACTICE", "NOVICE" };
@@ -709,6 +736,37 @@ namespace OfflineEngine
                     OneShot = delegate {
                         Pixelplacement.Singleton<MainMenuNavManager>.Instance.SetMajorNavigable(MainMenuNavData.Id.Profile, MainMenuNavData.Id.Profile_Titles, MainMenuNavData.SlideStyle.Normal);
                     };
+                }
+                if (arg == "--tesl-offline-native-menu=kitprofile")
+                {   // ENG-20 N1/N2/N3/N5: Profile overview with a kit button and its confirmation, Titles with mod titles, General Stats rows
+                    MenuLabels = new string[] { "OK", "CONTINUE" };   // the profile's first-visit tips
+                    MenuButtonNames = new string[0];
+                    OneShotState = "MainMenu";
+                    OneShot = delegate { nativeHost.StartCoroutine(OfflineNativeKit.ProfileDiagnostic()); };
+                }
+                if (arg == "--tesl-offline-native-menu=kitchoice")
+                {   // ENG-20 N6: a two-item choice, then a single-item one, in the game's quest choice window
+                    MenuLabels = new string[] { "OK", "CONTINUE" };
+                    MenuButtonNames = new string[0];
+                    OneShotState = "MainMenu";
+                    OneShot = delegate {
+                        OfflineModes.Mode art = OfflineModes.Modes.Find(delegate(OfflineModes.Mode m) { return !string.IsNullOrEmpty(m.Image); });
+                        nativeHost.StartCoroutine(OfflineNativeKitChoice.ChoiceDiagnostic(art == null ? null : art.Image));
+                    };
+                }
+                if (arg == "--tesl-offline-native-menu=kitsettings")
+                {   // ENG-20 N4: kit rows in the Settings window (Preferences toggle and choice, Audio slider)
+                    MenuLabels = new string[] { "OK", "CONTINUE" };
+                    MenuButtonNames = new string[0];
+                    OneShotState = "MainMenu";
+                    OneShot = delegate { nativeHost.StartCoroutine(OfflineNativeKitSettings.SettingsDiagnostic()); };
+                }
+                if (arg == "--tesl-offline-native-menu=setfilter")
+                {   // FRG-9: the collection's set filter with a mod set's own icon and the default badge
+                    MenuLabels = new string[] { "COLLECTION", "OK", "CONTINUE" };
+                    MenuButtonNames = new string[0];
+                    OneShotState = "MainMenu";
+                    OneShot = delegate { nativeHost.StartCoroutine(OfflineNativeKit.SetFilterDiagnostic()); };
                 }
                 if (arg == "--tesl-offline-native-menu=events")
                 {

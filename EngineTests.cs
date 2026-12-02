@@ -87,7 +87,11 @@ namespace OfflineEngine
                 HistorySendTests.Run(config, Test);
                 EverlastingHost.RunTests(Test);   // installed extensions' own tests
                 OfflineModTests.Run(config, Test, output);
+                ForgeRulesTests.Run(config, Test);   // FRG-10/11/12: Forge rule-editor cards (fixtures/mods/forge-rules-test)
+                NativeUiTests.Run(config, Test, output);
+                NativeUiTests.RunKit(config, Test, output);
                 OfflineGoldStoreTests.Run(config, Test);
+                StoryRelockTests.Run(Test);
                 ArenaBossTests.Run(config, Test);
                 StoryBranchEvidence.Run(config, Test, output);
                 CampaignProgressTests.Run(config, Test, output);

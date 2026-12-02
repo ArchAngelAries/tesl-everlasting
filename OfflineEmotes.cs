@@ -15,7 +15,7 @@ namespace OfflineEngine
     //  - The AI opponent emotes: solo matches never carry emote input events, so the AI's emotes are handed to the board
     //    in-process (BoardInputController.ReceiveInputInstantMessage, as the network path does for a human opponent). The
     //    client leaves AI emote text empty (its AI branch in BoardConductor.ShowUserEmote fills nothing), so a prefix fills
-    //    it from the AI's avatar voice, or a voice picked from its name.
+    //    it from the AI's avatar voice, or a voice picked from its name (spoken only when it is the opponent's own voice).
     //  - Behaviour (simple, replaceable by a future AI-player mod through AiEmote): greets on its first turn, answers
     //    Hello/Good Game/Nice Play/Thank You/Taunt, once per kind per match, after a short pause.
     public static class OfflineEmotes
@@ -133,16 +133,43 @@ namespace OfflineEngine
             try
             {
                 if (emoteData.PlayerType != PlayerControllerType.Opponent || !string.IsNullOrEmpty(emoteData.EmoteKey.RawKey)) return;
-                MatchPlayerData data = __instance.BoardState == null ? null : __instance.BoardState.FindMatchPlayerData(emoteData.PlayerType);
-                if (data == null || !data.isAIPlayer) return;
-                AvatarEmotePackage voice = VoiceFor(data);
-                if ((int)emoteData.EmoteType < 8) emoteData.EmoteType = OfflineExtraEmotes.Vary(voice, emoteData.EmoteType);
-                AvatarEmoteData line = LineFor(voice, emoteData.EmoteType);
-                if (line == null) return;
-                emoteData.EmoteKey = line.EmoteString; emoteData.AudioPath = line.EmoteAudio; emoteData.ContentPackIndex = line.ContentPackIndex;
-                Debug.Log("OFFLINE EMOTES: AI " + emoteData.EmoteType + " -> " + line.EmoteString.RawKey + " audio '" + line.EmoteAudio + "'");
+                FillAiEmote(__instance.BoardState == null ? null : __instance.BoardState.FindMatchPlayerData(emoteData.PlayerType), ref emoteData);
             }
             catch (Exception e) { Debug.LogWarning("OFFLINE EMOTES: AI emote text: " + e.Message); }
+        }
+
+        // Fills an AI opponent's emote that has no text yet (text and voice); anything else is left as it is.
+        public static void FillAiEmote(MatchPlayerData data, ref UserEmoteData emoteData)
+        {
+            if (emoteData.PlayerType != PlayerControllerType.Opponent || !string.IsNullOrEmpty(emoteData.EmoteKey.RawKey)) return;
+            if (data == null || !data.isAIPlayer) return;
+            AvatarEmotePackage voice = VoiceFor(data);
+            if ((int)emoteData.EmoteType < 8) emoteData.EmoteType = OfflineExtraEmotes.Vary(voice, emoteData.EmoteType);
+            AvatarEmoteData line = LineFor(voice, emoteData.EmoteType);
+            if (line == null) return;
+            emoteData.EmoteKey = line.EmoteString; emoteData.ContentPackIndex = line.ContentPackIndex;
+            emoteData.AudioPath = OwnVoice(data, voice) ? line.EmoteAudio : "";   // no audio: the client shows the text alone (EmotesWin.ShowBubble)
+            Debug.Log("OFFLINE EMOTES: AI " + emoteData.EmoteType + " -> " + line.EmoteString.RawKey + " audio '" + emoteData.AudioPath + "'");
+        }
+
+        // The voice belongs to the opponent shown: the F10 voice choice, the player avatar it plays (original or mod), or the
+        // original avatar whose picture its portrait is. A voice picked by race or name is another avatar's, so the emote
+        // stays silent (owner, 2026-12-02, ENG-107; fitting voices for every opponent are ENG-110).
+        public static bool OwnVoice(MatchPlayerData data, AvatarEmotePackage voice)
+        {
+            if (data == null || voice == null) return false;
+            AvatarCollection col = GameManager.Instance.Config.AvatarCollection;
+            foreach (string name in new string[] { AiVoiceOverride, data.AvatarUniqueVoName, data.AvatarUniqueName })
+            {
+                if (string.IsNullOrEmpty(name)) continue;
+                AvatarData a = col.Avatars.Find(delegate(AvatarData x) { return x != null && x.ResourceId.UniqueName == name; });
+                if (a != null && Package(col, a.EmotePackage.resourceId) == voice) return true;
+            }
+            List<AiOpponent> opponents = GameManager.Instance.Config.AiOpponents;
+            AiOpponent ai = opponents == null || string.IsNullOrEmpty(data.AvatarUniqueName) ? null
+                : opponents.Find(delegate(AiOpponent x) { return x != null && x.ResourceId.UniqueName == data.AvatarUniqueName; });
+            AvatarData pictured = Pictured(col, ai);
+            return pictured != null && Package(col, pictured.EmotePackage.resourceId) == voice;
         }
 
         // The AI's avatar voice if its avatar is a player avatar (original or mod), else an original voice chosen from its name.
@@ -191,17 +218,8 @@ namespace OfflineEngine
             string name = data.AvatarUniqueName;
             AiOpponent ai = opponents == null || string.IsNullOrEmpty(name) ? null : opponents.Find(delegate(AiOpponent x) { return x != null && x.ResourceId.UniqueName == name; });
             if (ai == null) return null;
-            if (portraitAvatars == null)
-            {
-                Dictionary<string, AvatarData> map = new Dictionary<string, AvatarData>(StringComparer.OrdinalIgnoreCase);
-                foreach (AvatarData a in col.Avatars)
-                    if (a != null && !OfflineMods.Avatars.Contains(a))
-                        foreach (string img in new[] { a.CircularImage, a.Image })
-                            if (!string.IsNullOrEmpty(img) && !map.ContainsKey(Base(img))) map[Base(img)] = a;
-                portraitAvatars = map;
-            }
-            AvatarData pictured;
-            if (!string.IsNullOrEmpty(ai.Image) && portraitAvatars.TryGetValue(Base(ai.Image), out pictured))
+            AvatarData pictured = Pictured(col, ai);
+            if (pictured != null)
             {
                 AvatarEmotePackage p = Package(col, pictured.EmotePackage.resourceId);
                 if (p != null && p.EmoteData.Count > 0) return p;
@@ -225,6 +243,23 @@ namespace OfflineEngine
                 if (g.Count > 0) ofRace = g;
             }
             return ofRace.Count == 0 ? null : ofRace[(h & 0x7fffffff) % ofRace.Count];
+        }
+
+        // The original avatar whose picture this AiOpponent's portrait is, or null.
+        public static AvatarData Pictured(AvatarCollection col, AiOpponent ai)
+        {
+            if (ai == null || string.IsNullOrEmpty(ai.Image)) return null;
+            if (portraitAvatars == null)
+            {
+                Dictionary<string, AvatarData> map = new Dictionary<string, AvatarData>(StringComparer.OrdinalIgnoreCase);
+                foreach (AvatarData a in col.Avatars)
+                    if (a != null && !OfflineMods.Avatars.Contains(a))
+                        foreach (string img in new[] { a.CircularImage, a.Image })
+                            if (!string.IsNullOrEmpty(img) && !map.ContainsKey(Base(img))) map[Base(img)] = a;
+                portraitAvatars = map;
+            }
+            AvatarData pictured;
+            return portraitAvatars.TryGetValue(Base(ai.Image), out pictured) ? pictured : null;
         }
 
         // The opponent's shown name (localized), the match name, its id and portrait file, as lower-case words.

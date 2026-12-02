@@ -230,7 +230,8 @@ namespace OfflineEngine
             return true;
         }
 
-        // Un-owns acts with no completed chapter; a campaign left with no act is removed. Returns acts re-locked.
+        // Un-owns acts the player never started (ActStarted); a campaign left with no owned act and no saved act is removed.
+        // Returns acts re-locked. A started act keeps all its data, unchanged (ENG-104).
         public static int RelockUnplayed(OfflinePlayerStateData d, SPTESL.Campaign source)
         {
             Campaign.IUserCampaignData user = d.campaigns.Find(delegate(Campaign.IUserCampaignData c) { return c.campaignId == source.ResourceId.Id; });
@@ -240,16 +241,56 @@ namespace OfflineEngine
             int relocked = 0;
             foreach (int actId in owned.ToArray())
             {
-                bool played = acts.Exists(delegate(Campaign.IUserActData a) {
-                    return a.actId == actId && a.chapterData != null && Array.Exists(a.chapterData, delegate(Campaign.IUserChapterData ch) { return ch != null && ch.isComplete; }); });
-                if (played) continue;
+                if (ActStarted(d, source, user, actId)) continue;
                 owned.Remove(actId);
                 acts.RemoveAll(delegate(Campaign.IUserActData a) { return a.actId == actId; });
                 relocked++;
             }
-            if (owned.Count == 0) d.campaigns.Remove(user);
-            else { user.ownedActs = owned.ToArray(); user.actData = acts.ToArray(); }
+            if (owned.Count == 0 && acts.Count == 0) d.campaigns.Remove(user);
+            else if (relocked > 0) { user.ownedActs = owned.ToArray(); user.actData = acts.ToArray(); }
             return relocked;
+        }
+
+        // Whether an act has any sign of progress, in Normal or Master. Anything unclear counts, so that progress is never
+        // deleted: only an act exactly as NewAct makes it (one Normal record with its untouched first chapter), with none of
+        // its events in the reward and choice lists, was never started. A Master record always counts: the save can't tell
+        // the player's Master progress from F10's Master unlock.
+        private static bool ActStarted(OfflinePlayerStateData d, SPTESL.Campaign source, Campaign.IUserCampaignData user, int actId)
+        {
+            if (user.actData == null || user.lastPlayedActIndex != 0 || user.lastPlayedChapterIndex != 0 || user.lastPlayedChapterEventIndex != 0) return true;
+            SPTESL.Act act = source.Acts.Find(delegate(SPTESL.Act x) { return x != null && x.ResourceId.Id == actId; });
+            if (act == null || act.Chapters.Count == 0) return true;
+            Campaign.IUserActData saved = null;
+            foreach (Campaign.IUserActData a in user.actData)
+            {
+                if (a == null) return true;
+                if (a.actId != actId) continue;
+                if (a.isMastery || saved != null) return true;
+                saved = a;
+            }
+            if (saved == null || saved.chapterData == null || saved.chapterData.Length != 1) return true;
+            Campaign.IUserChapterData chapter = saved.chapterData[0];
+            SPTESL.Chapter first = act.Chapters[0];
+            if (chapter == null || chapter.chapterId != first.ResourceId.Id || chapter.isComplete || chapter.hasIntroBeenShown || chapter.hasEndingBeenShown
+                || chapter.introChoice != Campaign.IUserCampaignChoice.None || chapter.endingChoice != Campaign.IUserCampaignChoice.None
+                || chapter.chapterSeenCinematicTypeHashes == null || chapter.chapterSeenCinematicTypeHashes.Length > 0
+                || chapter.chapterEventData == null || chapter.chapterEventData.Length != first.ChapterEvents.Count) return true;
+            for (int i = 0; i < chapter.chapterEventData.Length; i++)
+            {
+                // the rows NewChapter saves: one for each event, in order
+                Campaign.IUserChapterEventData e = chapter.chapterEventData[i];
+                if (e == null || e.isComplete || e.introChoice != Campaign.IUserCampaignChoice.None || e.endingChoice != Campaign.IUserCampaignChoice.None
+                    || e.chapterEventId != first.ChapterEvents[i].ResourceId.Id || e.chapterId != first.ResourceId.Id) return true;
+            }
+            foreach (SPTESL.Chapter c in act.Chapters)
+                foreach (SPTESL.ChapterEvent e in c.ChapterEvents)
+                {
+                    int id = e.ResourceId.Id;
+                    string key = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    Predicate<string> named = delegate(string marker) { return marker != null && (marker == key || marker.StartsWith(key + ":", StringComparison.Ordinal)); };
+                    if (d.grantedEvents.Contains(id) || d.grantedMasterEvents.Contains(id) || d.grantedChoices.Exists(named) || d.filledStoryChoices.Exists(named)) return true;
+                }
+            return false;
         }
 
         private static Campaign.IUserActData NewAct(SPTESL.Act act, bool mastery)

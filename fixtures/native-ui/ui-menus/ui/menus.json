@@ -1,0 +1,53 @@
+{
+ "format": 1,
+ "entries": [
+  {
+   "id": "challenges",
+   "place": "play.solo",
+   "title": "Challenges",
+   "subtitle": "Hand-made fights",
+   "order": 100,
+   "screen": "challenges"
+  }
+ ],
+ "screens": [
+  {
+   "id": "challenges",
+   "title": "Challenges",
+   "tiles": [
+    {
+     "id": "skyrim-brawl",
+     "title": "Skyrim Brawl",
+     "subtitle": "Loot and wind",
+     "action": "mode:sample-skyrim/skyrim-brawl"
+    },
+    {
+     "id": "next-week",
+     "title": "Next Week",
+     "subtitle": "",
+     "action": "modes",
+     "locked": "Unlocks next week"
+    },
+    {
+     "id": "harder",
+     "title": "Harder",
+     "subtitle": "More fights",
+     "action": "screen:hard-ones",
+     "image": "art/challenges-harder.png"
+    }
+   ]
+  },
+  {
+   "id": "hard-ones",
+   "title": "Hard Ones",
+   "tiles": [
+    {
+     "id": "brawl-again",
+     "title": "Brawl Again",
+     "subtitle": "Same fight",
+     "action": "mode:sample-skyrim/skyrim-brawl"
+    }
+   ]
+  }
+ ]
+}

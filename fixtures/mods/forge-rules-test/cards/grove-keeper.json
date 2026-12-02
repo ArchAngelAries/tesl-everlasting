@@ -1,0 +1,926 @@
+{
+ "ResourceId": {
+  "Id": 1205010407,
+  "UniqueName": "grove-keeper",
+  "CompletionType": "Complete"
+ },
+ "Production": true,
+ "Name": "Grove Keeper",
+ "NameKey": {
+  "RawKey": "mod.forge-rules-test.grove-keeper.title"
+ },
+ "Definition": "Creature",
+ "Description": "<b><color=E9E0CD>Summon:</color></b> Gain 2 health for each friendly creature.",
+ "DescriptionKey": {
+  "RawKey": "mod.forge-rules-test.grove-keeper.text"
+ },
+ "AdditionalSearchTokensKey": {
+  "RawKey": ""
+ },
+ "Image": "Mods/forge-rules-test/grove-keeper",
+ "PermanentHangers": [],
+ "MechanicsEntries": [],
+ "CardReferences": [],
+ "HuntTypes": [],
+ "Source": "Normal",
+ "SourceString": {
+  "RawKey": null
+ },
+ "AvailabilityString": {
+  "RawKey": null
+ },
+ "UpgradesInto": [],
+ "AlternateOfCard": {
+  "resourceId": 0
+ },
+ "IneligibleForRandomPools": false,
+ "InvalidArenaPick": false,
+ "SeasonId": 0,
+ "ExportCode": "~47d2ffe7",
+ "CanBeFirstEverSoloPick": false,
+ "PlayCardVO": "fifth_legion_trainer_enter_play",
+ "DeathCardVO": "breton_female_a_death",
+ "AttackCardVO": "fifth_legion_trainer_attack",
+ "HitCardVO": "breton_female_a_hit",
+ "SuccessCardVO": null,
+ "FailureCardVO": null,
+ "Unique": false,
+ "MaxCopies": 3,
+ "MobilizeRecruitId": {
+  "CardIdReference": 0
+ },
+ "DefaultRareAttributes": [],
+ "PlayRequirements": {
+  "PlayerRequirements": []
+ },
+ "BetrayRequirements": {
+  "PlayerRequirements": []
+ },
+ "PlayWeight": {
+  "CommonWeights": [],
+  "LocalWeights": []
+ },
+ "ActionPlayInformation": [],
+ "AttackRequirements": {
+  "PlayerRequirements": [],
+  "CardRequirements": [],
+  "LaneRequirements": []
+ },
+ "StrongHintRequirements": {
+  "PlayerRequirements": [],
+  "CardRequirements": [],
+  "LaneRequirements": []
+ },
+ "CardFxRelations": [],
+ "Rarity": "Rare",
+ "ActivatedAbility": {
+  "TargetingType": "NoTarget",
+  "TargetSelectors": [],
+  "AbilityGroups": []
+ },
+ "Subtypes": [
+  "Imperial",
+  "Willpower"
+ ],
+ "ArenaDraftSubtypes": [],
+ "TriggeredEffects": [
+  {
+   "EffectGroup": {
+    "Effects": [
+     {
+      "ExecuteValueRequirements": [],
+      "ExecuteCardRequirements": [],
+      "ExecutePlayerRequirements": [],
+      "ExecuteLaneRequirements": [],
+      "CardActions": [
+       {
+        "HashId": -898854733,
+        "NameForHashing": null,
+        "CardFxDefinition": "Card_BlessingOfTheGrove",
+        "SelectorSort": {
+         "Method": "ByInstanceId",
+         "NumToReturn": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         },
+         "SortAttribute": "None",
+         "Order": "LowestFirst",
+         "RequireUniqueNames": false
+        },
+        "Selectors": [
+         {
+          "OtherCard": "Self",
+          "Are": "Friends",
+          "$type": "SPTESL.CardConditionals+Relationship"
+         },
+         {
+          "Check": "IsIn",
+          "ZoneTypeMask": {
+           "List": [
+            "Board"
+           ]
+          },
+          "$type": "SPTESL.CardConditionals+Zone"
+         },
+         {
+          "Check": "Is",
+          "SubtypeName": "Creature",
+          "TestSubtypesOfDouble": false,
+          "$type": "SPTESL.CardConditionals+Subtype"
+         }
+        ],
+        "Action": {
+         "UseSelectorAsSource": false,
+         "IgnoreWhenOnlyEvent": false,
+         "SanitizeRule": "Default",
+         "Selector": [],
+         "$type": "SPTESL.CardActions+PlayCustomFx"
+        },
+        "FailureCard": {
+         "BaseCard": {
+          "Id": 0,
+          "UniqueName": null,
+          "CompletionType": "Placeholder"
+         },
+         "Power": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         }
+        },
+        "FailureCardOwner": "Self"
+       },
+       {
+        "HashId": -1,
+        "NameForHashing": null,
+        "CardFxDefinition": null,
+        "SelectorSort": {
+         "Method": "ByInstanceId",
+         "NumToReturn": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         },
+         "SortAttribute": "None",
+         "Order": "LowestFirst",
+         "RequireUniqueNames": false
+        },
+        "Selectors": [
+         {
+          "Check": "Is",
+          "Role": "Self",
+          "$type": "SPTESL.CardConditionals+CardRoleType"
+         },
+         {
+          "Check": "IsIn",
+          "ZoneTypeMask": {
+           "List": [
+            "Board"
+           ]
+          },
+          "$type": "SPTESL.CardConditionals+Zone"
+         }
+        ],
+        "Action": {
+         "ModificationType": "Set",
+         "AttributeName": "BlessingOfTheGroveCounter",
+         "Value": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 2,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         },
+         "NoLogForClient": false,
+         "$type": "SPTESL.CardActions+ModifyRareAttribute"
+        },
+        "FailureCard": {
+         "BaseCard": {
+          "Id": 0,
+          "UniqueName": null,
+          "CompletionType": "Placeholder"
+         },
+         "Power": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         }
+        },
+        "FailureCardOwner": "Self"
+       },
+       {
+        "HashId": -1,
+        "NameForHashing": null,
+        "CardFxDefinition": null,
+        "SelectorSort": {
+         "Method": "ByInstanceId",
+         "NumToReturn": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         },
+         "SortAttribute": "None",
+         "Order": "LowestFirst",
+         "RequireUniqueNames": false
+        },
+        "Selectors": [
+         {
+          "Check": "Is",
+          "Role": "Self",
+          "$type": "SPTESL.CardConditionals+CardRoleType"
+         },
+         {
+          "Check": "IsIn",
+          "ZoneTypeMask": {
+           "List": [
+            "Board"
+           ]
+          },
+          "$type": "SPTESL.CardConditionals+Zone"
+         }
+        ],
+        "Action": {
+         "ModificationType": "Multiply",
+         "AttributeName": "BlessingOfTheGroveCounter",
+         "Value": {
+          "ValueMethod": "CountOfSelector",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [
+           {
+            "Check": "Is",
+            "SubtypeName": "Creature",
+            "TestSubtypesOfDouble": false,
+            "$type": "SPTESL.CardConditionals+Subtype"
+           },
+           {
+            "OtherCard": "Self",
+            "Are": "Friends",
+            "$type": "SPTESL.CardConditionals+Relationship"
+           },
+           {
+            "Check": "IsIn",
+            "ZoneTypeMask": {
+             "List": [
+              "Board"
+             ]
+            },
+            "$type": "SPTESL.CardConditionals+Zone"
+           }
+          ],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         },
+         "NoLogForClient": false,
+         "$type": "SPTESL.CardActions+ModifyRareAttribute"
+        },
+        "FailureCard": {
+         "BaseCard": {
+          "Id": 0,
+          "UniqueName": null,
+          "CompletionType": "Placeholder"
+         },
+         "Power": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         }
+        },
+        "FailureCardOwner": "Self"
+       },
+       {
+        "HashId": -1,
+        "NameForHashing": null,
+        "CardFxDefinition": null,
+        "SelectorSort": {
+         "Method": "ByInstanceId",
+         "NumToReturn": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         },
+         "SortAttribute": "None",
+         "Order": "LowestFirst",
+         "RequireUniqueNames": false
+        },
+        "Selectors": [
+         {
+          "Check": "Is",
+          "SubtypeName": "Avatar",
+          "TestSubtypesOfDouble": false,
+          "$type": "SPTESL.CardConditionals+Subtype"
+         },
+         {
+          "OtherCard": "Self",
+          "Are": "Friends",
+          "$type": "SPTESL.CardConditionals+Relationship"
+         },
+         {
+          "Check": "IsIn",
+          "ZoneTypeMask": {
+           "List": [
+            "Board"
+           ]
+          },
+          "$type": "SPTESL.CardConditionals+Zone"
+         }
+        ],
+        "Action": {
+         "HealthGain": {
+          "ValueMethod": "ValueOfCardRareAttribute",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "BlessingOfTheGroveCounter",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         },
+         "FullHeal": false,
+         "HealToAVDValue": false,
+         "DrainFxSelector": [],
+         "$type": "SPTESL.CardActions+Heal"
+        },
+        "FailureCard": {
+         "BaseCard": {
+          "Id": 0,
+          "UniqueName": null,
+          "CompletionType": "Placeholder"
+         },
+         "Power": {
+          "ValueMethod": "Constant",
+          "ConstantValue": 0,
+          "ConstantMultiplier": 0,
+          "MinRandom": 0,
+          "MaxRandom": 0,
+          "MinValue": 0,
+          "MaxValue": 0,
+          "AttributeName": "None",
+          "RareAttributeName": "None",
+          "CardRole": "Self",
+          "PlayerRole": "Self",
+          "Selectors": [],
+          "AllPlayers": false,
+          "JournalType": "Drawn",
+          "TimeWindow": "ThisTurn"
+         }
+        },
+        "FailureCardOwner": "Self"
+       }
+      ],
+      "PlayerActions": [],
+      "NameForEditor": "heal 2 per"
+     }
+    ]
+   },
+   "TriggerType": "Summon",
+   "SortOrder": "EndOfActiveQueue",
+   "AfterRuneBreaks": false,
+   "AreaEffect": false,
+   "AllowReentrancy": false,
+   "IgnoredByClientLog": false,
+   "UseGenericIcon": false,
+   "CanMergeEffectsWithSelf": false,
+   "ComplexMergeEffectsWithSelf": false,
+   "SanitizeRule": "Default",
+   "ClientTargetingType": "NoTarget",
+   "TargetSelectors": [],
+   "OpponentChooses": false,
+   "SecretTarget": false,
+   "ItemUsesWielderAsEffectSource": false,
+   "AiTargetRules": {
+    "AllyRule": "TargetBoth"
+   },
+   "EffectTargetWeight": {
+    "CommonWeights": [
+     {
+      "WeightType": "HealPlayer",
+      "TriggerValue": {
+       "ValueMethod": "CountOfSelector",
+       "ConstantValue": 0,
+       "ConstantMultiplier": 0,
+       "MinRandom": 0,
+       "MaxRandom": 0,
+       "MinValue": 0,
+       "MaxValue": 0,
+       "AttributeName": "None",
+       "RareAttributeName": "None",
+       "CardRole": "Self",
+       "PlayerRole": "Self",
+       "Selectors": [
+        {
+         "Check": "IsIn",
+         "ZoneTypeMask": {
+          "List": [
+           "Board"
+          ]
+         },
+         "$type": "SPTESL.CardConditionals+Zone"
+        },
+        {
+         "Check": "Is",
+         "SubtypeName": "Creature",
+         "TestSubtypesOfDouble": false,
+         "$type": "SPTESL.CardConditionals+Subtype"
+        },
+        {
+         "OtherCard": "Self",
+         "Are": "Friends",
+         "$type": "SPTESL.CardConditionals+Relationship"
+        }
+       ],
+       "AllPlayers": false,
+       "JournalType": "Drawn",
+       "TimeWindow": "ThisTurn"
+      }
+     },
+     {
+      "WeightType": "HealPlayer",
+      "TriggerValue": {
+       "ValueMethod": "CountOfSelector",
+       "ConstantValue": 0,
+       "ConstantMultiplier": 0,
+       "MinRandom": 0,
+       "MaxRandom": 0,
+       "MinValue": 0,
+       "MaxValue": 0,
+       "AttributeName": "None",
+       "RareAttributeName": "None",
+       "CardRole": "Self",
+       "PlayerRole": "Self",
+       "Selectors": [
+        {
+         "Check": "IsIn",
+         "ZoneTypeMask": {
+          "List": [
+           "Board"
+          ]
+         },
+         "$type": "SPTESL.CardConditionals+Zone"
+        },
+        {
+         "Check": "Is",
+         "SubtypeName": "Creature",
+         "TestSubtypesOfDouble": false,
+         "$type": "SPTESL.CardConditionals+Subtype"
+        },
+        {
+         "OtherCard": "Self",
+         "Are": "Friends",
+         "$type": "SPTESL.CardConditionals+Relationship"
+        }
+       ],
+       "AllPlayers": false,
+       "JournalType": "Drawn",
+       "TimeWindow": "ThisTurn"
+      }
+     }
+    ],
+    "LocalWeights": []
+   },
+   "TargetingPrompt": {
+    "RawKey": null
+   },
+   "CustomUiType": "None",
+   "OptionalCustomUiType": false,
+   "CustomUiPrompt": {
+    "RawKey": null
+   },
+   "CustomUiEffectGroups": [],
+   "PostCustomUiEffectGroup": {
+    "Effects": []
+   },
+   "TriggerValueRequirements": [],
+   "TriggerCardRequirements": [],
+   "TriggerPlayerRequirements": [],
+   "BeforeTargetingCardRequirements": [],
+   "BeforeTargetingPlayerRequirements": []
+  }
+ ],
+ "Auras": [],
+ "DoubleCardReferences": [],
+ "DynamicTextAssignments": [],
+ "ImageScale": 1.12,
+ "ImageOffsetX": -0.064,
+ "ImageOffsetY": 0.003,
+ "HangerImageScale": 1.0,
+ "HangerImageOffsetX": 0.0,
+ "HangerImageOffsetY": -0.0,
+ "HistoryLogItemImageScale": 1.75,
+ "HistoryLogItemImageOffsetX": 0.0,
+ "HistoryLogItemImageOffsetY": -0.375,
+ "ListImageScale": 1.0,
+ "ListImageOffsetX": 0.12,
+ "ListImageOffsetY": -0.35,
+ "IsPremiumOnly": false,
+ "ContentPackIndex": 0,
+ "AllowContentPackOverride": false,
+ "EntityAttributes": [
+  {
+   "Value": 3,
+   "Name": "ManaCost",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 2,
+   "Name": "Attack",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 2,
+   "Name": "MaxHealth",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Charge",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Taunt",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Deathtouch",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CannotAttack",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Immune",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Freeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "DamageAvatarOfAttackedCreature",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "IgnoreTaunt",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Untouchable",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "FirstStrike",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Unstoppable",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Prophecy",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Ward",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Breakthrough",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Cover",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Regenerate",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToLethal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSilence",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackOtherLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackFriendlies",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 1,
+   "Name": "NumAttacksPerTurn",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Wounded",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Drain",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToCover",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyActionTargeting",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToActionDamage",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSupportDamage",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyDragons",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "Rally",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "ExaltCost",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Exalted",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyCliffCreatures",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanOnlyAttackCreatures",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "GuardsBothLanes",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "MoveToAttackOtherLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Reanimated",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "PermFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "IceFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "WebFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneMusic",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "BoardSplash",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "DrainOnBothTurns",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "PreventOpponentManaPlay",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToWounded",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToBanish",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSteal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackFriendFace",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Colossal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanBeAttackedFromAnyLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyKeywords",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "OblivionGateLevel",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "SlayOnBothTurns",
+   "$type": "SPTESL.BoolAttribute"
+  }
+ ],
+ "_mod": {
+  "mod": "forge-rules-test",
+  "template": 174504504,
+  "template_name": "Fifth Legion Trainer",
+  "rules_from": null,
+  "abilities": [
+   {
+    "card": "Blessing of the Grove",
+    "ability": "play:0",
+    "params": {}
+   }
+  ],
+  "keywords": null,
+  "created": "2026-11-29T16:06:33"
+ }
+}

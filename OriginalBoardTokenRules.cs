@@ -7,7 +7,7 @@ namespace OfflineEngine
     // Reconstructed absent per-card "Summon a <token>" wrappers from exact installed text, not recovered server graphs.
     // Tokens are created on the board by intact native PlayerActions.CreateToken; placement uses native InsertPosition:
     // Relative to Self's BoardLaneIndex (same/other lane; retained after death for Last Gasp), Constant Left/Right for
-    // "in each lane", Selected + FillLane for "Fill a lane". A full lane yields no token (native FindInsertionPosition).
+    // "in each lane", Selected + FillLane for "Fill a lane". Same-lane summons can opt into the native other-lane fallback.
     // Token identity: the card's surviving original CardReferences when present; otherwise the unique installed
     // creature with the exact text name, checked against the text's power/health. Never invented.
     public static class OriginalBoardTokenRules
@@ -16,24 +16,25 @@ namespace OfflineEngine
         private sealed class Entry
         {
             public int Id, Attack, Health; public EffectTriggerType Trigger; public Place Place; public string Token; public bool Referenced; public string Hash;
-            public Entry(int id, EffectTriggerType trigger, Place place, string token, int attack, int health, bool referenced, string hash)
-            { Id = id; Trigger = trigger; Place = place; Token = token; Attack = attack; Health = health; Referenced = referenced; Hash = hash; }
+            public readonly bool UseOtherLaneIfFull;
+            public Entry(int id, EffectTriggerType trigger, Place place, string token, int attack, int health, bool referenced, string hash, bool useOtherLaneIfFull = false)
+            { Id = id; Trigger = trigger; Place = place; Token = token; Attack = attack; Health = health; Referenced = referenced; Hash = hash; UseOtherLaneIfFull = useOtherLaneIfFull; }
         }
         private const EffectTriggerType Summon = EffectTriggerType.Summon, LastGasp = EffectTriggerType.LastGaspTrigger, Play = EffectTriggerType.ActionEffect;
         private static readonly Entry[] entries = new Entry[] {
-            new Entry(1322155544, Summon, Place.SameLane, "Northpoint Herald", 0, 4, false, "E9A49A11D54BE7EE42FC40BBD529C639D979B72DF3D17BFA3DF2360521D05BF3"), // Northpoint Captain
-            new Entry(-498166336, Summon, Place.SameLane, "Snow Fox", 2, 3, false, "14662E357CE21C296E87F3238AE07D86E2E799922ABE537187CED7BB9BDE9808"), // Wild Spriggan
+            new Entry(1322155544, Summon, Place.SameLane, "Northpoint Herald", 0, 4, false, "E9A49A11D54BE7EE42FC40BBD529C639D979B72DF3D17BFA3DF2360521D05BF3", useOtherLaneIfFull: true), // Northpoint Captain
+            new Entry(-498166336, Summon, Place.SameLane, "Snow Fox", 2, 3, false, "14662E357CE21C296E87F3238AE07D86E2E799922ABE537187CED7BB9BDE9808", useOtherLaneIfFull: true), // Wild Spriggan
             new Entry(1413311580, Summon, Place.SameLane, "Imperial Grunt", 1, 1, false, "FB372B672029A47F23E58122B7A6CBA7CF603727C77BE5F795693F812A3B11FA"), // Rising Legate
-            new Entry(-1077442028, Summon, Place.SameLane, "Frost Atronach", 5, 5, true, "02DCBCC916177A58A3EECB0015C2CF606FB1EEE89FF5B677631F44526C61DE0C"), // Conjuration Scholar
+            new Entry(-1077442028, Summon, Place.SameLane, "Frost Atronach", 5, 5, true, "02DCBCC916177A58A3EECB0015C2CF606FB1EEE89FF5B677631F44526C61DE0C", useOtherLaneIfFull: true), // Conjuration Scholar
             new Entry(775516546, Summon, Place.OtherLane, "Young Wolf", 1, 1, false, "507AF18E88F96E922E3A9D99C939B88CDA6BD998FCC083176D0535F6BE630214"), // Pack Wolf
             new Entry(677816908, Summon, Place.EachLane, "Flame Atronach", 5, 3, true, "A78FDEF97F2EB9356DC078C9673B782881C4192331EC5ED0EB5A23AE82951EF2"), // Expert Atromancer
-            new Entry(-481674007, LastGasp, Place.SameLane, "Skeleton", 1, 1, false, "5C4B92E21806A754F843F2B20C9938057A3B7299F5EAC2FDFF775672F32B35D9"), // Deathless Draugr
-            new Entry(543164871, LastGasp, Place.SameLane, "Deshaan Sneak", 3, 3, false, "35FF74DA2A2F24A63CD6AFAE1E99836A9F88924C532E91ABFCA1E12ECE657C4F"), // Deshaan Avenger
-            new Entry(184208638, LastGasp, Place.SameLane, "Mournhold Guardian", 2, 1, false, "1B179B25EBFE2DED8E13274246717BBD8B0CF9B0BFC7D898188C7DFF75AB1755"), // Sadras Agent
-            new Entry(2115746825, LastGasp, Place.SameLane, "Durzog", 4, 4, false, "FC1D2E5D333BE5AE2A563207B082D42F418DDF92F5FD8A55ABA8FD7254A948C0"), // Tazkad the Packmaster
+            new Entry(-481674007, LastGasp, Place.SameLane, "Skeleton", 1, 1, false, "5C4B92E21806A754F843F2B20C9938057A3B7299F5EAC2FDFF775672F32B35D9", useOtherLaneIfFull: true), // Deathless Draugr
+            new Entry(543164871, LastGasp, Place.SameLane, "Deshaan Sneak", 3, 3, false, "35FF74DA2A2F24A63CD6AFAE1E99836A9F88924C532E91ABFCA1E12ECE657C4F", useOtherLaneIfFull: true), // Deshaan Avenger
+            new Entry(184208638, LastGasp, Place.SameLane, "Mournhold Guardian", 2, 1, false, "1B179B25EBFE2DED8E13274246717BBD8B0CF9B0BFC7D898188C7DFF75AB1755", useOtherLaneIfFull: true), // Sadras Agent
+            new Entry(2115746825, LastGasp, Place.SameLane, "Durzog", 4, 4, false, "FC1D2E5D333BE5AE2A563207B082D42F418DDF92F5FD8A55ABA8FD7254A948C0", useOtherLaneIfFull: true), // Tazkad the Packmaster
             new Entry(97694117, LastGasp, Place.EachLane, "Rallying Stormcloak", 2, 2, false, "2BB92474A1424175A5EA39BA537E7B8C722F4348BCC3563B929F00841DC8F8CD"), // Inspiring Stormcloak
-            new Entry(406806594, EffectTriggerType.Veteran, Place.SameLane, "Recruit", 1, 1, true, "EA7F17BD4669AED7E8CEEF4CD9F7CAB2762323257931DCEC256C9337AF64584D"), // Inspiring Soldier
-            new Entry(423704935, EffectTriggerType.Slay, Place.SameLane, "Risen Dead", 1, 1, true, "D5D804ED0893B7F2F0ED784BA587760F04C034CB7A3651669AA3CBBD678954CE"), // Ancestral Dead
+            new Entry(406806594, EffectTriggerType.Veteran, Place.SameLane, "Recruit", 1, 1, true, "EA7F17BD4669AED7E8CEEF4CD9F7CAB2762323257931DCEC256C9337AF64584D", useOtherLaneIfFull: true), // Inspiring Soldier
+            new Entry(423704935, EffectTriggerType.Slay, Place.SameLane, "Risen Dead", 1, 1, true, "D5D804ED0893B7F2F0ED784BA587760F04C034CB7A3651669AA3CBBD678954CE", useOtherLaneIfFull: true), // Ancestral Dead
             new Entry(398739133, Play, Place.FillChosenLane, "Imperial Grunt", 1, 1, false, "3C87AD840BED7B582491347016474795382E39620E37FE4B89B0158BB6299D13"), // Imperial Reinforcements
             new Entry(-1603644698, Play, Place.FillChosenLane, "Imperial Grunt", 1, 1, false, "C2DD06F4FF32D51643633FE74CB81E584D1BBA4270C1B5EDA0551041A23FBC7D"), // Imperial Reinforcements
         };
@@ -176,7 +177,7 @@ namespace OfflineEngine
             switch (e.Place)
             {
                 case Place.SameLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.SameLane, Lhs = CardRole.Self,
-                    UseOtherLaneIfFull = e.Trigger == LastGasp /* original data, ENG-41 */, InsertionType = CardInsertionType.Bottom }, false)); break;
+                    UseOtherLaneIfFull = e.UseOtherLaneIfFull /* original data per card (ENG-41, ENG-109) */, InsertionType = CardInsertionType.Bottom }, false)); break;
                 case Place.OtherLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.OtherLane, Lhs = CardRole.Self, InsertionType = CardInsertionType.Bottom }, false)); break;
                 case Place.EachLane:
                     effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Constant, Lane = LaneIndexEnum.Left, InsertionType = CardInsertionType.Bottom }, false));

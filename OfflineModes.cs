@@ -34,6 +34,7 @@ namespace OfflineEngine
             public Side Player = new Side(), Opponent = new Side();
             public int DrawPerTurn, MagickaPerTurn, DamagePerTurn, HealPerTurn, RandomCreatureEvery, LaneShuffleEvery, RewardGold;
             public bool NoMulligan; public string AiRef;   // AiRef: a mod opponent ("ai": "<mod>/<slug>")
+            public string Image;   // optional tile art for the native GAME MODES screen ("image": path in the mod folder)
         }
         public static readonly List<Mode> Modes = new List<Mode>();
         public static Mode Active;
@@ -78,6 +79,8 @@ namespace OfflineEngine
             foreach (fsData e in fsJsonParser.Parse(File.ReadAllText(file)).AsDictionary["modes"].AsList)
             {
                 Mode m = Parse(e.AsDictionary, modId, null, problems);
+                string image = S(e.AsDictionary, "image", null);
+                if (!string.IsNullOrEmpty(image)) { string f = Path.GetFullPath(Path.Combine(dir, image)); if (File.Exists(f)) m.Image = f; else problems.Add(m.Key + ": image " + image + " not found"); }
                 Modes.RemoveAll(delegate(Mode x) { return x.Key == m.Key; });
                 Modes.Add(m);
             }
@@ -114,7 +117,8 @@ namespace OfflineEngine
         }
 
         public static Mode Find(string key) { return string.IsNullOrEmpty(key) ? null : Modes.Find(delegate(Mode m) { return m.Key == key; }); }
-        public static Mode Selected { get { return Find(OfflineGraphics.Settings.mode); } }
+        // The mode picked in the native GAME MODES screen (OfflineNativeUi, this session), else the F10 / graphics.json choice.
+        public static Mode Selected { get { return Find(OfflineNativeUi.PendingMode) ?? Find(OfflineGraphics.Settings.mode); } }
 
         public static void Begin(Mode m) { Active = m; TurnsSeen = 0; startDone = false; currentLanes = null; magickaDone.Clear(); }
         private static GameProperties mulliganProps; private static bool mulliganWas;
@@ -175,6 +179,20 @@ namespace OfflineEngine
             List<string> types = new List<string>(m.LaneTypes);
             if (types.Count == 1) types.Add("Default");
             Simulation.AddCustomLanesToStartInfo(types, sizes, null, null, info);
+            // The native helper stacks special rules on the template's Shadow lane.
+            // An explicitly configured Jail must be Jail alone for its play restriction.
+            for (int side = 0; side < info.OptionalCreatureBoardOverride.Length; side++)
+            {
+                GameZoneOverride board = info.OptionalCreatureBoardOverride[side];
+                if (board == null) continue;
+                for (int lane = 0; lane < m.LaneTypes.Count && lane < board.LaneOverrides.Count; lane++)
+                {
+                    if (types[lane] != "Jail") continue;
+                    ICardLane jail = board.LaneOverrides[lane].Lane;
+                    jail.SetCardLaneType(CardLaneType.Jail);
+                    jail.SetExtraCardLaneType(CardLaneType.None);
+                }
+            }
             currentLanes = new CardLaneType[m.LaneTypes.Count];
             for (int i = 0; i < currentLanes.Length; i++) currentLanes[i] = (CardLaneType)Enum.Parse(typeof(CardLaneType), m.LaneTypes[i]);
         }

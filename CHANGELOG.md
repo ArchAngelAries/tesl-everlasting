@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.8 — mod game modes and screens in the game's own menus
+
+- **Game modes from mods** are in Play > Solo Play > Game Modes. With no mods installed, nothing there changes.
+- **Mods can add their own menus and screens** that open from the game's menus, with its own look, sounds and Back button.
+- **Titles from mods** appear in your profile with the game's own titles.
+- **Mod card sets** have their own icon in the collection's set filter.
+- AI opponents speak an emote only in their own avatar's voice. Otherwise the emote shows its text without a voice.
+- Northpoint Captain, Wild Spriggan, Conjuration Scholar, Inspiring Soldier and Ancestral Dead put their creature in the other
+  lane when their own lane is full, as in the original game.
+- Mod game modes: a Jail lane is only a Jail lane, so its play limit applies, and the lane divider lines up when the lanes
+  hold 2 and 6 creatures.
+- Turning on "Stories cost gold" no longer locks a story act you have already started.
+
 ## 1.0.7 — creatures that land, one attack at a time, stories that finish
 
 - **Loyal Housecarl and seven other creatures reach the board:** playing a creature whose Summon picks a target could apply

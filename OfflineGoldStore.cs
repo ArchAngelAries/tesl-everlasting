@@ -303,7 +303,7 @@ namespace OfflineEngine
             if (services.Shop != null) services.Shop.Refresh();
         }
 
-        // "Stories cost gold": on re-locks every act with no completed chapter (except The Forgotten Hero), off owns all again.
+        // "Stories cost gold": on re-locks every act that was never started (except The Forgotten Hero's), off owns all again.
         public static int SetStoriesForGold(OfflinePlayerStateData d, bool on)
         {
             d.storiesForGold = on;

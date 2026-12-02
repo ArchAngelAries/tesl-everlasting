@@ -1,4 +1,5 @@
-"""python tools/test_package_release.py: the source package has every local script its scripts use (ENG-61). Makes no package."""
+"""python tools/test_package_release.py: the source package has every local script its scripts use (ENG-61), and the privacy
+scan finds hidden names and prints no setup-file text (1.0.8). Makes no package."""
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,78 @@ class SourcePackage(unittest.TestCase):
             "tools/a.py uses tools/helper.py, which is not in the source package",
             "tools/a.py uses tools/other.py, which is not in the source package",
             "tools/run.sh uses tools/next.sh, which is not in the source package"])
+
+
+class PrivacyScan(unittest.TestCase):
+    """The scan finds hidden words by hash, and never prints text from the setup files (1.0.8 package scan)."""
+    import hashlib
+    WORD = b"zqxlantern"
+    HIDDEN = {hashlib.sha256(WORD).hexdigest(): len(WORD)}
+    MAIL = "someone" + "@" + "mailhost.net"   # joined here, so the released file has no whole address for the scan to find
+    ROW = b"secret-row-text\tnotes: a second Zqxlantern check, mail me at " + MAIL.encode() + b"\n"
+
+    def scan(self, name, data):
+        import privacy_scan
+        return privacy_scan.scan_bytes(name, data, [b"rowword"], self.HIDDEN)
+
+    def test_the_stored_words_are_hashes_only(self):
+        import privacy_scan
+        self.assertTrue(privacy_scan.HIDDEN_WORDS)
+        for digest, size in privacy_scan.HIDDEN_WORDS.items():
+            self.assertRegex(digest, "^[0-9a-f]{64}$")
+            self.assertGreater(size, 3)
+
+    def test_a_hidden_word_anywhere_in_letters_any_case(self):
+        found = self.scan("readme.md", b"ZQXLANTERN, myzqxlanterndecks and zqxlantern.task\n")
+        self.assertEqual(found, ["readme.md: unreleased project name: 3 time(s), text not shown"])
+        self.assertEqual(self.scan("readme.md", b"zqxlanter n, lantern\n"), [])
+
+    def test_utf16_text_is_searched(self):
+        found = self.scan("a.txt", "x Zqxlantern y".encode("utf-16-le"))
+        self.assertEqual(found, ["a.txt: unreleased project name: 1 time(s), text not shown"])
+
+    def test_setup_files_give_counts_only(self):
+        for setup in ("puzzle-setups.tsv", "story-setups.tsv", "story-reward-bundles.tsv", "scenario-start-boards.tsv"):
+            found = self.scan("p.zip!x/data/" + setup, self.ROW + b"rowword\n")
+            self.assertEqual(sorted(found), sorted([
+                f"p.zip!x/data/{setup}: e-mail address: 1 finding(s), text not shown",
+                f"p.zip!x/data/{setup}: private word: 1 finding(s), text not shown",
+                f"p.zip!x/data/{setup}: unreleased project name: 1 time(s), text not shown"]))
+            joined = "\n".join(found)
+            for text in ("secret", "notes", "check", "someone", "mailhost", "lantern"):
+                self.assertNotIn(text, joined.lower())
+
+    def test_other_files_still_show_the_text(self):
+        found = self.scan("notes.md", self.ROW)
+        self.assertIn("notes.md: e-mail address: " + self.MAIL, found)
+
+    def test_a_zip_with_a_setup_file(self):
+        import io
+        import zipfile
+        import privacy_scan
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "t.zip"
+            with zipfile.ZipFile(target, "w") as z:
+                z.writestr("pkg/data/puzzle-setups.tsv", self.ROW)
+                z.writestr("pkg/README.md", b"clean\n")
+            old = dict(privacy_scan.HIDDEN_WORDS)
+            privacy_scan.HIDDEN_WORDS.clear()
+            privacy_scan.HIDDEN_WORDS.update(self.HIDDEN)
+            try:
+                out = io.StringIO()
+                stdout, sys.stdout = sys.stdout, out
+                try:
+                    code = privacy_scan.main([str(target)])
+                finally:
+                    sys.stdout = stdout
+            finally:
+                privacy_scan.HIDDEN_WORDS.clear()
+                privacy_scan.HIDDEN_WORDS.update(old)
+        self.assertEqual(code, 1)
+        printed = out.getvalue()
+        self.assertIn("t.zip!pkg/data/puzzle-setups.tsv: unreleased project name: 1 time(s), text not shown", printed)
+        for text in ("secret", "notes", "someone", "lantern"):
+            self.assertNotIn(text, printed.lower())
 
 
 if __name__ == "__main__":

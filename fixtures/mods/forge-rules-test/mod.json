@@ -1,0 +1,9 @@
+{
+ "id": "forge-rules-test",
+ "name": "Forge rules test",
+ "version": "1.0.0",
+ "author": "TESL: Everlasting tests",
+ "description": "FRG-10/11/12/15: an action's play effect on a creature, ignores Guards, signed stat changes, a Summon naming a mod card (made with Forge's composer)",
+ "format": 1,
+ "created": "2026-11-29"
+}

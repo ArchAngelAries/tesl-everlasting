@@ -1,0 +1,10 @@
+{
+ "id": "ui-test-set",
+ "name": "FRG-9 Set Icon Test",
+ "version": "1.0.0",
+ "author": "TESL: Everlasting tests",
+ "description": "One card in a mod set with its own set icon (art/set-icon.png)",
+ "format": 1,
+ "created": "2026-11-29",
+ "requires_engine": 54
+}

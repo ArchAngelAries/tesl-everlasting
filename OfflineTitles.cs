@@ -41,7 +41,7 @@ namespace OfflineEngine
 
         // Starting titles, plus supporter/bundle titles whose original grant was a purchase or an early-access flag
         // (offline access must not depend on purchases: BACKLOG 2026-10-13). Reborn tester/developer titles stay locked.
-        public static bool IsStarting(string key) { return starting.Contains(key); }
+        public static bool IsStarting(string key) { return starting.Contains(key) || OfflineNativeKit.IsStartingTitle(key); }
 
         // Reported kind of a title after Publish (counter, guild, meta, starting, supporter, feat, story, arena, collection,
         // single-game, unsupported).
@@ -61,7 +61,8 @@ namespace OfflineEngine
                 string l = Normalize(desc);
                 Match x; QuestGiverType giver;
                 SetGoal sg;
-                if (l == "starting title") { s.Add(key); kind = "starting"; }
+                if (OfflineNativeKit.IsKitTitle(key)) kind = "extension";   // granted by its extension or mod, never parsed from its text
+                else if (l == "starting title") { s.Add(key); kind = "starting"; }
                 else if (IsSupporterTitle(key, l)) { s.Add(key); kind = "supporter"; }
                 else if (OfflineTitleFeats.Describe(key) != null) { goalText = OfflineTitleFeats.Describe(key); kind = goalText.StartsWith("won ", StringComparison.Ordinal) ? "story" : "feat"; }
                 else if (ArenaGoal(key) != null) { kind = "arena"; goalText = ArenaGoal(key)[1] + " undefeated " + ArenaGoal(key)[2]; }

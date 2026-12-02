@@ -1,0 +1,130 @@
+{
+ "format": 1,
+ "modes": [
+  {
+   "slug": "shadow-duel",
+   "name": "Shadow Duel",
+   "description": "One shadow lane, 15 health each.",
+   "lanes": [
+    {
+     "type": "Stealth",
+     "size": 4
+    }
+   ],
+   "player": {
+    "health": 15,
+    "deck": "own"
+   },
+   "opponent": {
+    "health": 15,
+    "deck": "practice"
+   },
+   "first": "player",
+   "difficulty": "Expert",
+   "rules": {
+    "draw_per_turn": 1
+   },
+   "reward_gold": 50,
+   "image": "modes/art/shadow-duel.png"
+  },
+  {
+   "slug": "magicka-surge",
+   "name": "Magicka Surge",
+   "description": "Extra magicka every turn.",
+   "lanes": [
+    {
+     "type": "Default",
+     "size": 4
+    },
+    {
+     "type": "Stealth",
+     "size": 4
+    }
+   ],
+   "player": {
+    "health": 25,
+    "magicka": 3,
+    "runes": 3,
+    "deck": "own"
+   },
+   "opponent": {
+    "health": 25,
+    "magicka": 3,
+    "runes": 3,
+    "deck": "practice"
+   },
+   "first": "player",
+   "difficulty": "Adept",
+   "rules": {
+    "magicka_per_turn": 1
+   },
+   "reward_gold": 50
+  },
+  {
+   "slug": "chosen-trial",
+   "name": "Chosen Trial",
+   "description": "You pick the difficulty.",
+   "lanes": [
+    {
+     "type": "Default",
+     "size": 4
+    },
+    {
+     "type": "Stealth",
+     "size": 4
+    }
+   ],
+   "player": {
+    "health": 25,
+    "magicka": 3,
+    "runes": 3,
+    "deck": "own"
+   },
+   "opponent": {
+    "health": 25,
+    "magicka": 3,
+    "runes": 3,
+    "deck": "practice"
+   },
+   "first": "player",
+   "difficulty": "chosen",
+   "rules": {
+    "draw_per_turn": 1
+   },
+   "reward_gold": 50
+  },
+  {
+   "slug": "last-stand",
+   "name": "Last Stand",
+   "description": "Survive the onslaught.",
+   "lanes": [
+    {
+     "type": "Default",
+     "size": 4
+    },
+    {
+     "type": "Stealth",
+     "size": 4
+    }
+   ],
+   "player": {
+    "health": 25,
+    "magicka": 3,
+    "runes": 3,
+    "deck": "own"
+   },
+   "opponent": {
+    "health": 25,
+    "magicka": 3,
+    "runes": 3,
+    "deck": "practice"
+   },
+   "first": "player",
+   "difficulty": "Novice",
+   "rules": {
+    "random_creature_every": 2
+   },
+   "reward_gold": 50
+  }
+ ]
+}

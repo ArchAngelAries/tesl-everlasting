@@ -1,0 +1,8 @@
+{
+ "mods": [
+  "../mods/sample-skyrim",
+  "ui-test",
+  "ui-test-set",
+  "ui-menus"
+ ]
+}

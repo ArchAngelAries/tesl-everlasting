@@ -1,0 +1,10 @@
+{
+ "id": "ui-test",
+ "name": "ENG-20 native UI test",
+ "version": "1.0.0",
+ "author": "TESL: Everlasting tests",
+ "description": "Game modes for the Game Modes screen (pages, difficulties, chosen difficulty, tile art) and player titles",
+ "format": 1,
+ "created": "2026-11-28",
+ "requires_engine": 58
+}

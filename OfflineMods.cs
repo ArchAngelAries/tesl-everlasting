@@ -25,6 +25,7 @@ namespace OfflineEngine
     public static class OfflineMods
     {
         public const string ImagePrefix = "Mods/";
+        public const string DefaultSetIcon = ImagePrefix + "everlasting/set-icon-default";   // FRG-9: a mod set without its own icon
         private static bool applied;
         public static bool Ready;   // mods loaded (or none to load) for this process
         public const string ListFlag = "--tesl-mods-list=";   // load the mods of another list (TESL Forge previews)
@@ -206,6 +207,13 @@ namespace OfflineEngine
             if (config != null) foreach (CardSet s in config.CardCollection) foreach (Card c in s.Cards) if (c != null) existing.Add(c.ResourceId.Id);
             CardSet set = new CardSet { Name = "Mod_" + id, DisplayName = new LocalizedStringKey { RawKey = "mod." + id + ".set" }, Cards = new List<Card>() };
             texts["mod." + id + ".set"] = name;
+            // FRG-9 the set's icon in the collection's set filter (as the original sets' DisplayIcon): "set_icon" in mod.json
+            // (a PNG in the mod folder), else art/set-icon.png, else the engine's default mod-set badge.
+            string icon = meta.AsDictionary.ContainsKey("set_icon") && meta.AsDictionary["set_icon"].IsString ? meta.AsDictionary["set_icon"].AsString : null;
+            string iconFile = Path.Combine(Path.Combine(dir, "art"), "set-icon.png");
+            if (!string.IsNullOrEmpty(icon)) { iconFile = Path.GetFullPath(Path.Combine(dir, icon)); if (!File.Exists(iconFile)) Problems.Add(id + ": set_icon " + icon + " not found; the default badge is used"); }
+            if (File.Exists(iconFile)) { set.DisplayIcon = ImagePrefix + id + "/set-icon"; artFiles[set.DisplayIcon] = iconFile; }
+            else set.DisplayIcon = DefaultSetIcon;
             if (meta.AsDictionary.ContainsKey("collection") && meta.AsDictionary["collection"].IsString
                 && string.Equals(meta.AsDictionary["collection"].AsString, "earn", StringComparison.OrdinalIgnoreCase)) EarnMods.Add(id);
             // "arena": false keeps every card of this mod out of the Solo and Versus Arena drafts (a card can also opt out
@@ -298,6 +306,8 @@ namespace OfflineEngine
             Section(id, "translations", delegate { OfflineModLocale.Load(id, dir, Problems); });
             if (!LocalOnly) Section(id, "card packs", delegate { OfflineModPacks.Load(config, id, dir, Problems); });
             if (!LocalOnly) Section(id, "game modes", delegate { OfflineModes.Load(id, dir, Problems); });
+            if (!LocalOnly) Section(id, "menus", delegate { OfflineNativeUi.Load(id, dir, Problems); });
+            if (!LocalOnly) Section(id, "titles", delegate { OfflineNativeKit.LoadModTitles(id, dir, Problems); });
             if (!LocalOnly) Section(id, "stories", delegate { OfflineStories.Load(config, id, dir, Problems); });
             Loaded.Add(id); modNames[id] = name; modFolders[id] = dir;
             Debug.Log("OFFLINE MODS: loaded " + id + " (" + set.Cards.Count + " cards, " + replacedHere + " image replacements, " + avatarsHere + " avatars).");
@@ -654,11 +664,43 @@ namespace OfflineEngine
                 __result = new ModCardBackOperation(path, file);
                 return false;
             }
+            if (path == DefaultSetIcon && type != null && typeof(Sprite).IsAssignableFrom(type))
+            {
+                __result = new AssetBundleLoadAssetOperationSimulation(DefaultSetIconSprite());
+                return false;
+            }
             if (string.IsNullOrEmpty(path) || type == null || !artFiles.TryGetValue(path, out file)) return true;
             if (!typeof(Texture).IsAssignableFrom(type) && !typeof(Sprite).IsAssignableFrom(type)) return true;
             UnityEngine.Object asset = typeof(Sprite).IsAssignableFrom(type) ? (UnityEngine.Object)SpriteFor(path, file) : TextureFor(path, file);
             __result = new AssetBundleLoadAssetOperationSimulation(asset);
             return false;
+        }
+
+        // The default mod-set badge, drawn once: a light ring around a four-pointed star on transparency, in the flat light
+        // glyph style of the original set icons (no generated art).
+        private static Sprite defaultSetIcon;
+        public static Sprite DefaultSetIconSprite()
+        {
+            if (defaultSetIcon != null) return defaultSetIcon;
+            const int n = 128; float c = (n - 1) / 2f;
+            Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            tex.name = "everlasting-set-icon-default"; tex.wrapMode = TextureWrapMode.Clamp;
+            Color32[] px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = x - c, dy = y - c, r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ring = Mathf.Clamp01(1f - Mathf.Abs(r - 54f) / 5f) ;                       // the ring, 10 px wide
+                    float ax = Mathf.Abs(dx), ay = Mathf.Abs(dy);
+                    float star = Mathf.Clamp01((40f - (ax + ay * 4f)) / 2f) + Mathf.Clamp01((40f - (ay + ax * 4f)) / 2f);   // two long thin diamonds
+                    float dot = Mathf.Clamp01((14f - (ax + ay)) / 2f);                                // the centre
+                    float a = Mathf.Clamp01(Mathf.Max(ring, Mathf.Max(star, dot)));
+                    px[y * n + x] = new Color32(236, 228, 210, (byte)(a * 255f));
+                }
+            tex.SetPixels32(px); tex.Apply(false, false);   // kept readable (64 KB; the audit checks the drawing)
+            defaultSetIcon = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+            defaultSetIcon.name = tex.name;
+            return defaultSetIcon;
         }
 
         public static bool LoadAssetExtPrefix(string path, Type type, string extension, ref AssetBundleLoadAssetOperation __result)

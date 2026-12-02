@@ -99,6 +99,43 @@ namespace OfflineEngine
                 }
                 Debug.Log("OFFLINE EMOTES: AI opponent voices - " + portrait + " by portrait, " + byRace + " by race, " + none + " without a race (name-picked original voice)");
             });
+            test("ai-emote-voice-only-its-own", delegate {
+                // owner, 2026-12-02 (ENG-107): an AI emote is voiced only by the opponent's own avatar voice; otherwise text, no voice
+                AvatarCollection col = config.AvatarCollection;
+                List<AiOpponent> opps = GameManager.Instance.Config.AiOpponents;
+                Func<MatchPlayerData, UserEmoteData> fill = delegate(MatchPlayerData md) {
+                    UserEmoteData e = new UserEmoteData { PlayerType = PlayerControllerType.Opponent, EmoteType = UserEmoteType.Hello };
+                    OfflineEmotes.FillAiEmote(md, ref e);
+                    return e; };
+                Func<AvatarEmotePackage, UserEmoteData, string> audioOf = delegate(AvatarEmotePackage p, UserEmoteData e) {
+                    AvatarEmoteData line = OfflineEmotes.LineFor(p, e.EmoteType); return line == null ? null : line.EmoteAudio; };
+                // a race-voiced opponent (its portrait is no avatar's picture): text, no voice
+                AiOpponent raced = opps.Find(delegate(AiOpponent o) { return o != null && o.ResourceId.UniqueName != null && OfflineEmotes.Pictured(col, o) == null
+                    && OfflineEmotes.VoiceForPortrait(col, new MatchPlayerData { isAIPlayer = true, AvatarUniqueName = o.ResourceId.UniqueName, Name = "z" }, 0) != null; });
+                Require(raced != null, "no race-voiced AI opponent to test with");
+                UserEmoteData r = fill(new MatchPlayerData { isAIPlayer = true, AvatarUniqueName = raced.ResourceId.UniqueName, Name = "z" });
+                Require(!string.IsNullOrEmpty(r.EmoteKey.RawKey), "a race-voiced opponent's emote has no text");
+                Require(string.IsNullOrEmpty(r.AudioPath), "a race-voiced opponent spoke with another avatar's voice: " + r.AudioPath);
+                // no portrait and no race: the name-picked voice is someone else's too
+                UserEmoteData u = fill(new MatchPlayerData { isAIPlayer = true, AvatarUniqueName = "AiOpponent_Unknown", Name = "Ulfric" });
+                Require(!string.IsNullOrEmpty(u.EmoteKey.RawKey) && string.IsNullOrEmpty(u.AudioPath), "an unknown opponent spoke with a name-picked voice: " + u.AudioPath);
+                // its own voice: a player avatar it plays, or the avatar whose picture its portrait is
+                AvatarData breton = col.Avatars.Find(delegate(AvatarData a) { return a != null && a.ResourceId.UniqueName == "AvatarBreton1"; });
+                // (its avatar voice field: an AiOpponent is also named AvatarBreton1, and its portrait is another Breton avatar's)
+                UserEmoteData b = fill(new MatchPlayerData { isAIPlayer = true, AvatarUniqueName = "AiOpponent_Unknown", AvatarUniqueVoName = "AvatarBreton1", Name = "x" });
+                string bretonAudio = audioOf(OfflineEmotes.Package(col, breton.EmotePackage.resourceId), b);
+                Require(!string.IsNullOrEmpty(bretonAudio) && b.AudioPath == bretonAudio, "an AI playing a Breton avatar lost its own voice: [" + b.AudioPath + "]");
+                AiOpponent pictured = opps.Find(delegate(AiOpponent o) { return o != null && o.ResourceId.UniqueName != null && OfflineEmotes.Pictured(col, o) != null
+                    && OfflineEmotes.LineFor(OfflineEmotes.Package(col, OfflineEmotes.Pictured(col, o).EmotePackage.resourceId), UserEmoteType.Hello) != null; });
+                Require(pictured != null, "no AI opponent shows an avatar's picture");
+                UserEmoteData pe = fill(new MatchPlayerData { isAIPlayer = true, AvatarUniqueName = pictured.ResourceId.UniqueName, Name = "x" });
+                string own = audioOf(OfflineEmotes.Package(col, OfflineEmotes.Pictured(col, pictured).EmotePackage.resourceId), pe);
+                Require(!string.IsNullOrEmpty(own) && pe.AudioPath == own, "an AI showing an avatar's picture lost that avatar's voice: [" + pe.AudioPath + "]");
+                // the player's own emotes are left as they are
+                UserEmoteData mine = new UserEmoteData { PlayerType = PlayerControllerType.Player, EmoteType = UserEmoteType.Hello, AudioPath = "player-audio" };
+                OfflineEmotes.FillAiEmote(new MatchPlayerData { isAIPlayer = false, AvatarUniqueName = "AvatarBreton1" }, ref mine);
+                Require(mine.AudioPath == "player-audio" && string.IsNullOrEmpty(mine.EmoteKey.RawKey) && mine.EmoteType == UserEmoteType.Hello, "the player's own emote was changed");
+            });
             test("mod-cardbacks-registered-owned-and-sold", delegate {
                 const string free = "mod.sample-skyrim.cardback.skyrim-heroes", paid = "mod.sample-skyrim.cardback.greybeard-shout";
                 Require(OfflineMods.CardBackKeys.Contains(free) && OfflineMods.CardBackKeys.Contains(paid), "Mod card backs not loaded.");
@@ -227,6 +264,22 @@ namespace OfflineEngine
                 OfflineModes.AddLanes(info, m);
                 Require(info.OptionalCreatureBoardOverride[0] != null && info.OptionalCreatureBoardOverride[0].LaneOverrides.Count == 2
                     && info.OptionalCreatureBoardOverride[1].LaneOverrides.Count == 2, "Mode lanes not built.");
+            });
+            test("mod-game-mode-two-six-library-and-jail", delegate {
+                OfflineModes.Mode mode = new OfflineModes.Mode();
+                mode.LaneTypes.AddRange(new[] { "Library", "Jail" });
+                mode.LaneSizes.AddRange(new[] { 2, 6 });
+                MatchConfiguration.StartInfo info = new MatchConfiguration.StartInfo();
+                OfflineModes.AddLanes(info, mode);
+                foreach (GameZoneOverride board in info.OptionalCreatureBoardOverride)
+                {
+                    SizedCardLane library = (SizedCardLane)board.LaneOverrides[0].Lane;
+                    SizedCardLane jail = (SizedCardLane)board.LaneOverrides[1].Lane;
+                    Require(library.GetCardLaneType() == CardLaneType.Library && library.Capacity == 2
+                        && jail.GetCardLaneType() == CardLaneType.Jail && jail.Capacity == 6
+                        && jail.GetExtraCardLaneType() == CardLaneType.None,
+                        "Expected two-slot Library and six-slot Jail without an inherited lane rule.");
+                }
             });
             test("fair-play-loopback-only", delegate {
                 Require(OfflineFairPlay.IsLocal("127.0.0.1") && OfflineFairPlay.IsLocal("localhost") && OfflineFairPlay.IsLocal("::1")
@@ -430,7 +483,9 @@ namespace OfflineEngine
             test("mod-sample-cards-deck-text-and-art-load", delegate {
                 Require(OfflineMods.Loaded.Contains(Mod), "Fixture mod not loaded: " + string.Join(" | ", OfflineMods.Problems.ToArray()));
                 Require(OfflineMods.Problems.Count == 0, "Mod problems: " + string.Join(" | ", OfflineMods.Problems.ToArray()));
-                Require(OfflineMods.CardIds.Count == 4, "Expected 4 mod cards, got " + OfflineMods.CardIds.Count);
+                int sampleCards = 0;   // the sample mod's own cards (the audit also loads forge-rules-test, FRG-10..15)
+                foreach (int id in OfflineMods.CardIds) if (OfflineMods.ModOfCard(id) == Mod) sampleCards++;
+                Require(sampleCards == 4, "Expected 4 sample mod cards, got " + sampleCards);
                 Card housecarl = Find(config, "Jarl's Housecarl");
                 Require(housecarl.TriggeredEffects.Count == 1 && housecarl.TriggeredEffects[0].TriggerType == EffectTriggerType.Summon,
                     "Housecarl did not keep its template's (Renowned Legate) Summon graph.");
@@ -467,6 +522,9 @@ namespace OfflineEngine
                 {
                     Card card = config.FindCardById(id);
                     try { OriginalSpecTests.PaidPlay(config, card); } catch (Exception e) { failures.Add(card.Name + " paid play: " + e.Message); }
+                    // the generic smoke plays the card alone: a "when you summon another creature" card changes nothing then
+                    // (forge-rules-test's Drill Sergeant and Sapper are checked with a second creature in ForgeRulesTests)
+                    if (OfflineMods.ModOfCard(id) == "forge-rules-test" && card.TriggeredEffects.Count > 0 && card.TriggeredEffects[0].TriggerType.ToString() == "WhenCardEntersBoard") continue;
                     try { OriginalSpecTests.Smoke(config, card); } catch (Exception e) { if (!(e is InvalidOperationException) || e.Message.IndexOf("no legal", StringComparison.Ordinal) < 0) failures.Add(card.Name + " smoke: " + e.Message); }
                 }
                 Require(failures.Count == 0, string.Join(" | ", failures.ToArray()));

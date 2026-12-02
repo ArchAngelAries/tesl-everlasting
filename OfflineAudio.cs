@@ -196,7 +196,11 @@ namespace OfflineEngine
                 }
                 if (swap != null) { src.clip = swap; Swaps++; LastSwap = group + " -> " + swap.name; }
                 else if (src.clip != null && ours.Contains(src.clip) && original != null) src.clip = original;
-                if (Recording != null) Recording.Add(group + "\t" + (original != null ? original.name : "") + "\t" + (src.clip != null ? src.clip.name : ""));
+                if (Recording != null)
+                {
+                    Recording.Add(group + "\t" + (original != null ? original.name : "") + "\t" + (src.clip != null ? src.clip.name : ""));
+                    host.StartCoroutine(MeasureSoon(group, src, src.clip, original));   // FRG-14: what the player hears
+                }
             }
             catch (Exception e) { Debug.LogWarning("OFFLINE AUDIO: swap failed: " + e.Message); }
         }
@@ -328,6 +332,7 @@ namespace OfflineEngine
             Fallbacks++;
             if (fallback == null) { fallback = host.gameObject.AddComponent<AudioSource>(); fallback.playOnAwake = false; fallback.spatialBlend = 0f; }
             fallback.PlayOneShot(clip, SfxVolume());
+            if (Recording != null) Recording.Add("level\t(plain source)\tplayed " + clip.name + " " + Level(clip) + " at volume " + SfxVolume().ToString("0.000"));
             if (done != null) host.StartCoroutine(After(clip.length, done));
         }
 
@@ -358,7 +363,7 @@ namespace OfflineEngine
                     while (!finished && Time.realtimeSinceStartup < t0 + 8f) yield return null;
                     log.Append("done\t" + finished + " after " + (Time.realtimeSinceStartup - t0).ToString("0.0") + " s\n");
                 }
-                if (mc.Lines.Count > 0) break;
+                // every mod card with its own lines (FRG-14: a line levelled by Forge is played and measured beside the others)
             }
             foreach (Replacement r in Replacements.Values)
             {
@@ -398,5 +403,32 @@ namespace OfflineEngine
         }
 
         private static IEnumerator After(float seconds, Action done) { yield return new WaitForSeconds(seconds); done(); }
+
+        // FRG-14 loudness check: a clip's own level (RMS and peak, dBFS) and the volume the game plays it at (the variation's
+        // AudioSource volume once MasterAudio has set group, bus and master), so a mod line can be compared with the
+        // original line of the same sound group.
+        private static IEnumerator MeasureSoon(string group, AudioSource src, AudioClip played, AudioClip original)
+        {
+            yield return new WaitForSeconds(0.15f);
+            if (Recording == null || src == null || played == null) yield break;
+            float vol = src.volume;
+            string a = Level(played), b = original != null && original != played ? Level(original) : "";
+            Recording.Add("level\t" + group + "\tplayed " + played.name + " " + a + " at volume " + vol.ToString("0.000") + " (" + (vol > 0f ? (20f * Mathf.Log10(vol)).ToString("0.0") : "-inf") + " dB)"
+                + (b.Length > 0 ? "\toriginal " + original.name + " " + b : ""));
+        }
+        public static string Level(AudioClip clip)
+        {
+            try
+            {
+                if (clip.loadState != AudioDataLoadState.Loaded) clip.LoadAudioData();
+                float[] data = new float[clip.samples * clip.channels];
+                if (!clip.GetData(data, 0)) return "(no data)";
+                double sum = 0; float peak = 0f;
+                for (int i = 0; i < data.Length; i++) { float v = Math.Abs(data[i]); sum += v * v; if (v > peak) peak = v; }
+                double rms = Math.Sqrt(sum / Math.Max(1, data.Length));
+                return "rms " + (rms > 0 ? (20.0 * Math.Log10(rms)).ToString("0.0") : "-inf") + " dBFS peak " + (peak > 0 ? (20.0 * Math.Log10(peak)).ToString("0.0") : "-inf") + " dBFS";
+            }
+            catch (Exception e) { return "(level unknown: " + e.GetType().Name + ")"; }
+        }
     }
 }

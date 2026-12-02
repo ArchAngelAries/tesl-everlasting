@@ -8,6 +8,10 @@ namespace OfflineEngine
     {
         private const int Leviathan = 1427457192, Mudcrab = 620729069, Rage = 1055804545;
         private const int Captain = 1322155544, Draugr = -481674007, Reinforcements = 398739133, Conflict = -1574884301, Wraithguard = 1839123663, Ravaging = 472460151, Vitality = 1469820870;
+        // Same-lane CreateToken entries with UseOtherLaneIfFull in the original rule graphs.
+        private static readonly HashSet<int> OtherLaneFallback = new HashSet<int> {
+            Captain, -498166336, -1077442028, Draugr, 543164871, 184208638, 2115746825, 406806594, 423704935
+        };
 
         public static void Run(GameConfiguration config, Action<string,Action> test)
         {
@@ -81,8 +85,21 @@ namespace OfflineEngine
                         ServerCard full = g.CreateId(id, GameZoneName.CreatureBoard, 0, g.One);
                         for (int n = 0; n < 3; n++) g.CreateId(Leviathan, GameZoneName.CreatureBoard, 0, g.One);
                         Fire(g, full, OriginalBoardTokenRules.TriggerOf(id));
-                        int other = OriginalBoardTokenRules.TriggerOf(id) == EffectTriggerType.LastGaspTrigger ? 1 : 0; // UseOtherLaneIfFull in the original
-                        Require(Count(g, g.One, token, 0) == 0 && Count(g, g.One, token, 1) == other, "Board token entered a full lane, or not the other one: " + id);
+                        Require(Count(g, g.One, token, 0) == 0 && Count(g, g.One, token, 1) == (OtherLaneFallback.Contains(id) ? 1 : 0),
+                            "Board token fallback differs when the source lane is full: " + id);
+                        Require(Count(g, g.Two, token, 0) + Count(g, g.Two, token, 1) == 0,
+                            "Board token fallback placed a token on the opposing side: " + id);
+                        if (OtherLaneFallback.Contains(id))
+                        {
+                            EngineTests.Fixture h = new EngineTests.Fixture(config);
+                            ServerCard blocked = h.CreateId(id, GameZoneName.CreatureBoard, 0, h.One);
+                            for (int n = 0; n < 3; n++) h.CreateId(Leviathan, GameZoneName.CreatureBoard, 0, h.One);
+                            for (int n = 0; n < 4; n++) h.CreateId(Leviathan, GameZoneName.CreatureBoard, 1, h.One);
+                            Fire(h, blocked, OriginalBoardTokenRules.TriggerOf(id));
+                            Require(Count(h, h.One, token, 0) + Count(h, h.One, token, 1) == 0
+                                && Count(h, h.Two, token, 0) + Count(h, h.Two, token, 1) == 0,
+                                "Board token appeared with both friendly lanes full: " + id);
+                        }
                     }
                 }
             });

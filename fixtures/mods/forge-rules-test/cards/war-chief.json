@@ -1,0 +1,527 @@
+{
+ "ResourceId": {
+  "Id": 2083827163,
+  "UniqueName": "war-chief",
+  "CompletionType": "Complete"
+ },
+ "Production": true,
+ "Name": "War Chief",
+ "NameKey": {
+  "RawKey": "mod.zz-forge-rules-warchief.war-chief.title"
+ },
+ "Definition": "Creature",
+ "Description": "Other friendly creatures in this lane have +4/+0.",
+ "DescriptionKey": {
+  "RawKey": "mod.zz-forge-rules-warchief.war-chief.text"
+ },
+ "AdditionalSearchTokensKey": {
+  "RawKey": ""
+ },
+ "Image": "Mods/zz-forge-rules-warchief/war-chief",
+ "PermanentHangers": [],
+ "MechanicsEntries": [],
+ "CardReferences": [],
+ "HuntTypes": [],
+ "Source": "Normal",
+ "SourceString": {
+  "RawKey": null
+ },
+ "AvailabilityString": {
+  "RawKey": null
+ },
+ "UpgradesInto": [],
+ "AlternateOfCard": {
+  "resourceId": 0
+ },
+ "IneligibleForRandomPools": false,
+ "InvalidArenaPick": false,
+ "SeasonId": 0,
+ "ExportCode": "~7c34addb",
+ "CanBeFirstEverSoloPick": false,
+ "PlayCardVO": "orc_clan_captain_enter_play",
+ "DeathCardVO": "orc_male_a_death",
+ "AttackCardVO": "orc_clan_captain_attack",
+ "HitCardVO": "orc_male_a_hit",
+ "SuccessCardVO": null,
+ "FailureCardVO": null,
+ "Unique": false,
+ "MaxCopies": 3,
+ "MobilizeRecruitId": {
+  "CardIdReference": 0
+ },
+ "DefaultRareAttributes": [],
+ "PlayRequirements": {
+  "PlayerRequirements": []
+ },
+ "BetrayRequirements": {
+  "PlayerRequirements": []
+ },
+ "PlayWeight": {
+  "CommonWeights": [],
+  "LocalWeights": []
+ },
+ "ActionPlayInformation": [],
+ "AttackRequirements": {
+  "PlayerRequirements": [],
+  "CardRequirements": [],
+  "LaneRequirements": []
+ },
+ "StrongHintRequirements": {
+  "PlayerRequirements": [],
+  "CardRequirements": [],
+  "LaneRequirements": []
+ },
+ "CardFxRelations": [],
+ "Rarity": "Rare",
+ "ActivatedAbility": {
+  "TargetingType": "NoTarget",
+  "TargetSelectors": [],
+  "AbilityGroups": []
+ },
+ "Subtypes": [
+  "Strength",
+  "Orc"
+ ],
+ "ArenaDraftSubtypes": [],
+ "TriggeredEffects": [],
+ "Auras": [
+  {
+   "NameForEditor": "other buff",
+   "ExclusiveAura": false,
+   "HideStatusFx": false,
+   "CardRequirements": [
+    {
+     "LhsCard": "Self",
+     "Conditional": {
+      "Check": "IsIn",
+      "ZoneTypeMask": {
+       "List": [
+        "Board"
+       ]
+      }
+     },
+     "$type": "SPTESL.CardRequirements+ZoneRequirement"
+    }
+   ],
+   "PlayerRequirements": [],
+   "EnchantmentsToApply": [
+    {
+     "Name": null,
+     "UseBuffFx": false,
+     "UseDebuffFx": false,
+     "Selectors": [
+      {
+       "Check": "IsNot",
+       "Role": "Self",
+       "$type": "SPTESL.CardConditionals+CardRoleType"
+      },
+      {
+       "Check": "Is",
+       "SubtypeName": "Creature",
+       "TestSubtypesOfDouble": false,
+       "$type": "SPTESL.CardConditionals+Subtype"
+      },
+      {
+       "OtherCard": "Self",
+       "Are": "Friends",
+       "$type": "SPTESL.CardConditionals+Relationship"
+      },
+      {
+       "Same": "Is",
+       "OtherCard": "Self",
+       "UseBoardLaneIndex": false,
+       "UseItemOwner": false,
+       "$type": "SPTESL.CardConditionals+InSameLane"
+      },
+      {
+       "Check": "IsIn",
+       "ZoneTypeMask": {
+        "List": [
+         "Board"
+        ]
+       },
+       "$type": "SPTESL.CardConditionals+Zone"
+      }
+     ],
+     "StackCount": {
+      "ValueMethod": "Constant",
+      "ConstantValue": 3,
+      "ConstantMultiplier": 0,
+      "MinRandom": 0,
+      "MaxRandom": 0,
+      "MinValue": 0,
+      "MaxValue": 0,
+      "AttributeName": "None",
+      "RareAttributeName": "None",
+      "CardRole": "Self",
+      "PlayerRole": "Self",
+      "Selectors": [],
+      "AllPlayers": false,
+      "JournalType": "Drawn",
+      "TimeWindow": "ThisTurn"
+     },
+     "Enchantment": {
+      "NameForEditor": null,
+      "DisplayTitle": {
+       "RawKey": null
+      },
+      "DisplayText": {
+       "RawKey": null
+      },
+      "MaxTurns": 0,
+      "DeferApplication": false,
+      "DeferApplicationLast": false,
+      "BasicItemEnchantment": false,
+      "KeepWhenMovesOffBoard": false,
+      "ExpiresAtStartOfTurn": false,
+      "ExpiresAtStartOfSourcesTurn": false,
+      "ExpiresAtEndOfTurn": false,
+      "ExpiresAtEndOfFight": false,
+      "ExpiresOnAttack": false,
+      "ExpiresOnIncomingDamage": false,
+      "ExpiresAtEndOfProphecy": false,
+      "ExpiresAtEndOfTurnAfterNotAttacking": false,
+      "ExpiresAfterRuneBreak": false,
+      "PermanentExpiresOnLeavingBoard": false,
+      "PermanentExpiresOnChange": false,
+      "ResetWoundedState": false,
+      "AttributeModifications": [
+       {
+        "ModificationType": "Add",
+        "AttributeName": "Attack",
+        "Value": 4,
+        "DynamicValue": 0,
+        "LockedDynamicValue": false
+       }
+      ],
+      "GrantedEffects": [],
+      "GrantedAuras": [],
+      "AddedCreatureSubtypes": [],
+      "NewColorSubtypes": [],
+      "SubcardDistributionSubtypes": [],
+      "MechanicsEntries": [],
+      "CardReferences": [],
+      "TagReferences": []
+     }
+    }
+   ]
+  }
+ ],
+ "DoubleCardReferences": [],
+ "DynamicTextAssignments": [],
+ "ImageScale": 1.12,
+ "ImageOffsetX": -0.064,
+ "ImageOffsetY": 0.003,
+ "HangerImageScale": 1.0,
+ "HangerImageOffsetX": 0.0,
+ "HangerImageOffsetY": -0.0,
+ "HistoryLogItemImageScale": 1.75,
+ "HistoryLogItemImageOffsetX": 0.0,
+ "HistoryLogItemImageOffsetY": -0.375,
+ "ListImageScale": 1.0,
+ "ListImageOffsetX": 0.12,
+ "ListImageOffsetY": -0.35,
+ "IsPremiumOnly": false,
+ "ContentPackIndex": 0,
+ "AllowContentPackOverride": false,
+ "EntityAttributes": [
+  {
+   "Value": 5,
+   "Name": "ManaCost",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 2,
+   "Name": "Attack",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 1,
+   "Name": "NumAttacksPerTurn",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 3,
+   "Name": "MaxHealth",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Charge",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Taunt",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Deathtouch",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CannotAttack",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Immune",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Freeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "DamageAvatarOfAttackedCreature",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "IgnoreTaunt",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Untouchable",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "FirstStrike",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Unstoppable",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Prophecy",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Ward",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Breakthrough",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Cover",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Regenerate",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToLethal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSilence",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackOtherLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackFriendlies",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Wounded",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Drain",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToCover",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyActionTargeting",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToActionDamage",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSupportDamage",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyDragons",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "Rally",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "ExaltCost",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Exalted",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyCliffCreatures",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanOnlyAttackCreatures",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "GuardsBothLanes",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "MoveToAttackOtherLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Reanimated",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "PermFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "IceFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "WebFreeze",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneMusic",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "BoardSplash",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "DrainOnBothTurns",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "PreventOpponentManaPlay",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToWounded",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToBanish",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToSteal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanAttackFriendFace",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "Colossal",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "CanBeAttackedFromAnyLane",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "ImmuneToEnemyKeywords",
+   "$type": "SPTESL.BoolAttribute"
+  },
+  {
+   "Value": 0,
+   "Name": "OblivionGateLevel",
+   "$type": "SPTESL.IntAttribute"
+  },
+  {
+   "Value": false,
+   "Name": "SlayOnBothTurns",
+   "$type": "SPTESL.BoolAttribute"
+  }
+ ],
+ "_mod": {
+  "mod": "zz-forge-rules-warchief",
+  "template": 899518525,
+  "template_name": "Orc Clan Captain",
+  "rules_from": null,
+  "abilities": [
+   {
+    "card": "Orc Clan Captain",
+    "ability": "aura:0",
+    "params": {
+     "EnchantmentsToApply.0.StackCount.ConstantValue": 3,
+     "EnchantmentsToApply.0.Enchantment.AttributeModifications.0.Value": 4
+    }
+   }
+  ],
+  "keywords": null,
+  "created": "2026-11-30T00:10:21"
+ }
+}

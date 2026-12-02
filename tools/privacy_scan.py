@@ -3,9 +3,14 @@ ASCII/UTF-8 and UTF-16). Exit code 1 when anything is found.
 
 Allowed on purpose: the owner's public handle ArchAngelAries and the support links (Ko-fi, Patreon).
 Usage:  python privacy_scan.py <folder-or-zip> [...]   (add --names "Name1,Name2" to search for more private words)
+
+Unreleased projects' names are always searched, stored below only as SHA-256 of the lower-case word, so this file never
+contains them. They match anywhere inside a run of letters. Their findings, and every finding in the setup files below,
+give only the file and a count, never the text around them.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import sys
@@ -22,6 +27,8 @@ PATTERNS = [
     ("home folder", re.compile(rb"/(?:home|Users)/(?!runner\b|<)[A-Za-z0-9._-]+/", re.I)),
 ]
 ALLOWED_EMAILS = re.compile(rb"(noreply@|no-reply@|@users\.noreply\.github\.com|@example\.(com|org)|\.invalid$|git@github\.com|^sales@fmod\.com$)", re.I)   # FMOD's public contact in the third-party notice
+HIDDEN_WORDS = {"71d6592de635c276deaea672899b3e0f6b21bb8704c7c1d798a3cf66da671b41": 9}   # sha256(word) -> length
+COUNT_ONLY = ("puzzle-setups.tsv", "story-setups.tsv", "story-reward-bundles.tsv", "scenario-start-boards.tsv")   # rows never printed
 TEXT_EXT = {".md", ".txt", ".json", ".tsv", ".csv", ".cs", ".py", ".js", ".html", ".css", ".cmd", ".ps1", ".ini", ".cfg", ".xml", ".svg", ".toml", ".yml", ".yaml"}
 
 
@@ -33,8 +40,24 @@ def _variants(data: bytes):
         pass
 
 
-def scan_bytes(name: str, data: bytes, extra: list[bytes]) -> list[str]:
+def hidden_count(blob: bytes, hidden: dict) -> int:
+    """How many times a hidden word appears inside runs of letters (any case). Prints nothing."""
+    n = 0
+    sizes = set(hidden.values())
+    for m in re.finditer(rb"[a-z]+", blob.lower()):
+        run = m.group(0)
+        for size in sizes:
+            for i in range(len(run) - size + 1):
+                if hashlib.sha256(run[i:i + size]).hexdigest() in hidden:
+                    n += 1
+    return n
+
+
+def scan_bytes(name: str, data: bytes, extra: list[bytes], hidden: dict | None = None) -> list[str]:
+    hidden = HIDDEN_WORDS if hidden is None else hidden
     found = []
+    count_only = name.lower().endswith(COUNT_ONLY)
+    hidden_found = 0
     binary_image = name.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".ogg", ".wav", ".mp3"))
     for blob in _variants(data):
         for label, rx in PATTERNS:
@@ -44,7 +67,7 @@ def scan_bytes(name: str, data: bytes, extra: list[bytes]) -> list[str]:
                     continue
                 if label == "debug symbol path" and not re.search(rb"Users|Gaming|Steam\d", hit, re.I):
                     continue   # build paths inside third-party DLLs (BepInEx, Mono.Cecil, MonoMod) are their builders', not ours
-                found.append(f"{name}: {label}: {hit[:80].decode('utf-8', 'replace')}")
+                found.append(f"{name}: {label}: " + ("(text not shown)" if count_only else hit[:80].decode('utf-8', 'replace')))
         low = blob.lower()
         for word in extra:
             i = low.find(word.lower())
@@ -53,8 +76,19 @@ def scan_bytes(name: str, data: bytes, extra: list[bytes]) -> list[str]:
                 before = low[i - 1:i] if i else b" "
                 after = low[i + len(word):i + len(word) + 1]
                 if not before.isalnum() and not after.isalnum():
-                    found.append(f"{name}: private word: {blob[max(0, i - 30):i + len(word) + 30].decode('utf-8', 'replace')!r}")
+                    found.append(f"{name}: private word: " + (f"(text not shown, at byte {i})" if count_only else
+                                 repr(blob[max(0, i - 30):i + len(word) + 30].decode('utf-8', 'replace'))))
                 i = low.find(word.lower(), i + 1)
+        if hidden:
+            hidden_found = max(hidden_found, hidden_count(blob, hidden))
+    if count_only:
+        counts: dict = {}
+        for line in found:
+            label = line[len(name) + 2:].split(":", 1)[0]
+            counts[label] = counts.get(label, 0) + 1
+        found = [f"{name}: {label}: {n} finding(s), text not shown" for label, n in counts.items()]
+    if hidden_found:
+        found.append(f"{name}: unreleased project name: {hidden_found} time(s), text not shown")
     return sorted(set(found))
 
 

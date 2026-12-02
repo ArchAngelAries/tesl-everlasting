@@ -47,7 +47,7 @@ namespace OfflineEngine
 
         // Host features added inside API 1, listed as always-active entries so an extension can require them like any
         // dependency ("everlasting.ai-decks>=1"); an older engine lacks the entry and MissingDependencies says so.
-        public static readonly string[] HostFeatures = { "everlasting.ai-decks", "everlasting.catalog-decks", "everlasting.store-decks", "everlasting.quests" };
+        public static readonly string[] HostFeatures = { "everlasting.ai-decks", "everlasting.catalog-decks", "everlasting.store-decks", "everlasting.quests", OfflineNativeUi.Feature };
         private static readonly bool hostFeaturesListed = ListHostFeatures();
         private static bool ListHostFeatures()
         {
@@ -462,6 +462,63 @@ namespace OfflineEngine
         private static readonly List<MenuPage> pages = new List<MenuPage>();
         public static void RegisterMenuPage(string title, Action draw) { lock (pages) pages.Add(new MenuPage { Title = title, Draw = draw }); }
         internal static List<MenuPage> MenuPages { get { lock (pages) return new List<MenuPage>(pages); } }
+
+        // ---- ENG-20 native menus (host feature "everlasting.ui", version 1; NATIVE-UI-EXTENSIONS.md) -------------------
+        // A tile in a real game menu (OfflineNativeUi.Places; version 1: "play.solo", the Solo Play landing) and screens
+        // built from the game's own panels. Pressed runs on the main thread. Require it with "everlasting.ui>=1".
+        public static void AddMenuEntry(string extensionId, string id, string place, string title, string subtitle, string imageFile, int order, Func<bool> visible, Action pressed)
+        {
+            OfflineNativeUi.AddEntry(new OfflineNativeUi.Entry { Id = extensionId + "/" + id, Owner = extensionId, Place = place, Title = title, Subtitle = subtitle,
+                Image = imageFile, Order = order, Visible = visible, Pressed = pressed });
+        }
+        public sealed class MenuTile { public string Id, Title, Subtitle, ImageFile, Locked; public Action Pressed; }
+        public static void AddMenuScreen(string extensionId, string id, string title, Func<List<MenuTile>> tiles)
+        {
+            Func<List<MenuTile>> source = tiles;
+            OfflineNativeUi.AddScreen(new OfflineNativeUi.Screen { Id = extensionId + "/" + id, Owner = extensionId, Title = title, Tiles = delegate
+            {
+                List<OfflineNativeUi.Tile> list = new List<OfflineNativeUi.Tile>();
+                foreach (MenuTile t in source()) list.Add(new OfflineNativeUi.Tile { Id = t.Id, Title = t.Title, Subtitle = t.Subtitle, Image = t.ImageFile, Locked = t.Locked, Pressed = t.Pressed });
+                return list;
+            } });
+        }
+        public static void OpenMenuScreen(string extensionId, string id) { OfflineNativeUi.ShowScreen(extensionId + "/" + id); }
+        public static string[] MenuPlaces() { return (string[])OfflineNativeUi.Places.Clone(); }
+
+        // ---- ENG-20 native UI kit (everlasting.ui@1, NATIVE-UI-EXTENSIONS.md 5b) -------------------------------------
+        // N2 titles: real titles in the profile Titles tab. key: "<extension>.title.<id>" (never "title_..."). Register at load.
+        public static void RegisterTitle(string extensionId, string key, string name, string description, CardRarity rarity, bool hidden, bool starting)
+        {
+            OfflineNativeKit.RegisterTitle(new OfflineNativeKit.TitleDef { Key = key, Owner = extensionId, Name = name, Description = description, Rarity = rarity, Hidden = hidden, Starting = starting });
+        }
+        // announce: the game's "title earned" reward window (owned when claimed); else owned at once. Returns null or why not.
+        public static string GrantTitle(string key, bool announce) { return OfflineNativeKit.GrantTitle(key, announce); }
+        public static bool OwnsTitle(string key) { return OfflineNativeKit.OwnsTitle(key); }
+        // N3 stats rows in the profile's General Stats tab: values asked at each stats fetch (any thread; keep it quick).
+        public static void RegisterStats(string extensionId, Func<Dictionary<string, int>> values, Dictionary<string, string> names) { OfflineNativeKit.RegisterStats(extensionId, values, names); }
+        // N1 a button in an existing client window, cloned from its Button field `template` (e.g. "PlayerProfileLandingWin",
+        // "_rankedPlayBtn"); placed after it; visible re-checked each time the window is enabled; pressed on the main thread.
+        public static void AddWindowButton(string extensionId, string id, string window, string template, string label, Func<bool> visible, Action pressed)
+        {
+            OfflineNativeKitWindows.AddButton(new OfflineNativeKitWindows.WindowButton { Id = extensionId + "/" + id, Owner = extensionId, Window = window, Template = template, Label = label, Visible = visible, Pressed = pressed });
+        }
+        // The same, placed at an offset (UI units) from the template instead of just below it.
+        public static void AddWindowButton(string extensionId, string id, string window, string template, string label, float offsetX, float offsetY, Func<bool> visible, Action pressed)
+        {
+            OfflineNativeKitWindows.AddButton(new OfflineNativeKitWindows.WindowButton { Id = extensionId + "/" + id, Owner = extensionId, Window = window, Template = template, Label = label, Visible = visible, Pressed = pressed,
+                HasOffset = true, Offset = new UnityEngine.Vector2(offsetX, offsetY) });
+        }
+        // N5 the game's own confirmation popup (texts: loc keys or plain text; cancel null = OK only). onResult once.
+        public static void Confirm(string title, string body, string ok, string cancel, Action<bool> onResult) { OfflineNativeKitWindows.Confirm(title, body, ok, cancel, onResult); }
+        // N6 a choice among 1-3 items in the game's own quest choice window (no reward badges). Returns null or why not; onPick gets
+        // the chosen index once. Shown one at a time; closed without a pick, it is shown again on the next main menu.
+        // N4 a player option row in the game's Settings window: tab video|audio|preferences, kind toggle (0/1) | slider (0..1) |
+        // choice (option index, options = texts). get is re-read whenever the window refreshes; set runs on the main thread.
+        public static string AddSetting(string extensionId, string id, string tab, string label, string kind, string[] options, Func<float> get, Action<float> set)
+        {
+            return OfflineNativeKitSettings.Add(new OfflineNativeKitSettings.Setting { Id = extensionId + "/" + id, Owner = extensionId, Tab = tab, Label = label, Kind = kind, Options = options, Get = get, Set = set });
+        }
+        public static string Choose(string extensionId, string id, string title, List<OfflineNativeKitChoice.ChoiceItem> items, Action<int> onPick) { return OfflineNativeKitChoice.Choose(extensionId, id, title, items, onPick); }
 
         // ---- local service routes -------------------------------------------------------------------------------
         // An extension answers a client service call (e.g. dailyrewards/list). Registered before the services start

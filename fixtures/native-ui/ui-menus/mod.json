@@ -1,0 +1,9 @@
+{
+ "id": "ui-menus",
+ "name": "FRG-8 menus made with Forge",
+ "version": "1.0.0",
+ "author": "TESL: Everlasting tests",
+ "description": "An entry in Play > Solo Play opening two screens of tiles (a mode tile, a locked tile, a screen link), written by TESL Forge menus",
+ "format": 1,
+ "created": "2026-11-29"
+}
