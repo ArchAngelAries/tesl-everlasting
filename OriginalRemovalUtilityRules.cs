@@ -7,9 +7,11 @@ namespace OfflineEngine
     // Reconstructed absent per-card wrappers from exact installed text, not recovered server graphs.
     // Effects execute in intact original CardActions.Damage/Destroy/Freeze/Cover and PlayerActions
     // DamageAvatarOfPlayer/DrawCards; target legality uses native AttributeValue(Attack/Wounded)/InSameLane conditionals.
+    // Leaflurker x2, Back-Alley Footpad and Gloomlurker targeted on drop, which the client cannot show (Nexus report
+    // 2026-11-28, as Loyal Housecarl): they now run their original Summon graphs (prefer-original.tsv).
     public static class OriginalRemovalUtilityRules
     {
-        public enum Kind { DamageCreatureSpell, ShackleSpell, OpponentDamageDraw, DestroyLowPowerSpell, DestroyWoundedEnemySpell, DestroyWoundedSummon, CoverSummon, LastGaspDraw, LaneDamageSummon }
+        public enum Kind { DamageCreatureSpell, ShackleSpell, OpponentDamageDraw, DestroyLowPowerSpell, DestroyWoundedEnemySpell, LastGaspDraw, LaneDamageSummon }
         private sealed class Entry
         {
             public int Id, A; public Kind Kind; public string Hash;
@@ -25,10 +27,6 @@ namespace OfflineEngine
             new Entry(1256461915, Kind.DestroyLowPowerSpell, 2, "407A9ACD17137868C147B2883CCD8EFBA4F024E2014BC513F5DB432BA3225107"), // Execute
             new Entry(-1991073211, Kind.DestroyWoundedEnemySpell, 0, "EFECAE4FB995E9EF400CE8DBDBDC6967F0B84957E71D7A0D78DEED63E65E5A96"), // Finish Off
             new Entry(-474889299, Kind.DestroyWoundedEnemySpell, 0, "1268F521FD63976FBBAD389E2DD45DB54F88CAA6182DBC971545873AF19642EF"), // Finish Off
-            new Entry(-663505315, Kind.DestroyWoundedSummon, 0, "63DCCB168EE5759CBB613859931E57B65B52ECDD25E76C62D30D67849DAB1809"), // Leaflurker
-            new Entry(-427132516, Kind.DestroyWoundedSummon, 0, "A630AAF76E69F9E63F085AA5ACF163CBD5DB4D7634E245EC633317C6C5A109C6"), // Leaflurker
-            new Entry(-1248991397, Kind.CoverSummon, 0, "BC1F31CE0AD7D926C731BCEA3A935634EE6CEDD4BA0690E65265F469E6EF6D1A"), // Back-Alley Footpad
-            new Entry(496581115, Kind.CoverSummon, 0, "060BD2550EEF38B69F5FCC7000887E68A74247F8EA98E2DA987B957E15140171"), // Gloomlurker (Prophecy)
             new Entry(416064061, Kind.LastGaspDraw, 1, "ED669AAD891968396FEC8FD6E01C83A64EAA4C3CB0556955791F74DEB347A458"), // Varanis Courier (Guard)
             new Entry(1483054902, Kind.LastGaspDraw, 1, "7A84E2C0C7258FDD733D6726C3DE10C912D8B8834E2CDFACC50CDF8B177689FA"), // Varanis Courier (Guard)
             new Entry(-1152867558, Kind.LaneDamageSummon, 1, "E6F533C450A135999DC2257B91195E106E37F965E1D9F67E6474FC5F8A7E5E1F"), // Grahtwood Ambusher (Prophecy)
@@ -146,14 +144,6 @@ namespace OfflineEngine
                     selector.CardConditionalExpressions.Add(Enemies());
                     selector.CardConditionalExpressions.Add(Wounded());
                     native = new CardActions.Destroy { Sacrifice = false }; break;
-                case Kind.DestroyWoundedSummon:
-                    ability.PlayTargetingType = PlayTargetingType.OptionalTarget;
-                    selector.CardConditionalExpressions.Add(Wounded());
-                    native = new CardActions.Destroy { Sacrifice = false }; break;
-                case Kind.CoverSummon:
-                    ability.PlayTargetingType = PlayTargetingType.OptionalTarget;
-                    // Native AddCover(expireAtStartOfTurn: !MultipleTurns) = ordinary Cover until the next turn.
-                    native = new CardActions.Cover { MultipleTurns = false }; break;
                 case Kind.OpponentDamageDraw:
                     ability.PlayTargetingType = PlayTargetingType.NoTarget;
                     PlayerEffectAction damage = new PlayerEffectAction { Action = new PlayerActions.DamageAvatarOfPlayer { Amount = new ActionValueData(e.A), AssetHash = -1 } };

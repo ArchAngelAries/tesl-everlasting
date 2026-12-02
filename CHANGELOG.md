@@ -1,5 +1,67 @@
 # Changelog
 
+## 1.0.7 — creatures that land, one attack at a time, stories that finish
+
+- **Loyal Housecarl and seven other creatures reach the board:** playing a creature whose Summon picks a target could apply
+  its effect while the creature itself vanished or stayed floating above the board. Loyal Housecarl, Skinned Hound,
+  Ashlander Zealot, Cliff Hunter, Skyborn Dragon, Leaflurker, Back-Alley Footpad and Gloomlurker now land first and then ask
+  for their target (with Cancel), as in the original game, also when played as a Prophecy. The AI uses their Summons again.
+- **Prophecy creatures and full lanes:** dropping a Prophecy creature on a full lane no longer leaves you stuck. You can
+  choose one of your creatures there to replace, as when you play a creature from your hand.
+- **Cards you must play** (from Altar of Spellmaking or Siege of Stros M'Kai) no longer stop the match, for you or the AI,
+  when a lane or your support board is full or the card has no legal play.
+- **Reconstruction Engine:** using its ability no longer stops the match.
+- **Replacing a creature with a Last Gasp in a full lane:** the creature you play now arrives when you replace Deathless
+  Draugr, Deshaan Avenger, Sadras Agent, Tazkad the Packmaster or Inspiring Stormcloak. If their lane is full, the Last Gasp
+  creatures go to the other lane if it has room (Inspiring Stormcloak's don't).
+- **Nine cards** now use restored rules that earlier downloads left out: Gladiator Arena, Grim Champion, Staff of Ice,
+  Waiting Generator, Quicksilver Crossbow, Skeletal Mage, Bone Armor, Illicit Butcher and Dragonplate Armor.
+- **Solo Arena** boss matches start again. So do Practice and Arena matches against two AI decks that had no name.
+- **Decks:** a deck made only of a mod's cards is no longer deleted automatically while that mod is off.
+- **Attacks play once:** a creature that survived its attack could lunge a second time on screen. Each attack now plays
+  one attack animation.
+- **Attacks that lose their target:** a creature no longer stays floating above the board when its attack target is
+  destroyed before the hit.
+- **Betray:** playing a Betray card and sacrificing a creature no longer freezes the game: the replayed card now appears
+  and can be played. A Prophecy drawn while a Betray is waiting (for example when Blood Sacrament breaks a rune) can be
+  played or kept, and the Betray then continues.
+- **Grim Champion and Waiting Generator** now react to a creature's death in their lane when they are in the right lane
+  too.
+- **Eager Torturer** gets its bonus when you sacrifice a creature: for Betray, through a card's effect, or to make room in
+  a full lane.
+- **A New Era** works when creatures have items: every creature is shuffled into your deck and the items go to their
+  owners' discard piles.
+- **Smoother animations:** cards drawn together and other effects of the same event now animate together instead of one
+  after another with short pauses.
+- **Mentor's Ring** gives its wielder's keywords to each other friendly creature.
+- **Bewildering Speed and other lane swaps** no longer lose a creature, which could end a match with an error later.
+- **Stories:**
+  - The Fall of the Dark Brotherhood: the Jail Guards battle (where an imprisoned criminal keeps your opponent from losing)
+    ends normally when it should.
+  - The battle you choose in a story's dialogue (such as playing as Laaneth or Swims-At-Night in Return to Clockwork City)
+    is remembered, so the next episode no longer stays on its first line.
+    In profiles from earlier versions, where that choice wasn't saved, the first option is filled in only if the missing
+    choice stops a later battle from starting. Your profile is backed up first.
+  - Return to Clockwork City: Sotha Sil, Dagoth Ur, Almalexia and The Heart of Lorkhan (Normal and Master) and Mecinar
+    (Master) start with health, runes and magicka values that match recordings of the original game.
+  - Isle of Madness: the finale no longer freezes when Sheogorath's Wrath must be drawn and played.
+  - Isle of Madness: the memory battles Imperial Training and Worm Cult Initiation (Normal and Master) and The Tragedy
+    (Normal) start with health and magicka values taken from recordings and guides of the original game.
+  - The puzzle Telvanni Initiation starts with the magicka shown in a recording of the original game.
+  - Creatures and supports that start a battle on the board no longer use their Summon ability twice. This affects
+    battles in Clockwork City, The Fall of the Dark Brotherhood and Isle of Madness, three puzzles, and some arena battles.
+- **Story reward scrolls:** once an Elder Scroll opens, its roller and paper no longer cover the cards, gold, soul gems,
+  tickets, decks or titles inside.
+- **Profile > Collection** shows how much of each set and rarity you own instead of 0% (GitHub issue #3).
+- **More offline cheats (F10, offline only):** rewards x2/x5/x10 for match XP and daily quests, +1 or +10 levels, complete
+  or reroll your daily quests or get a new one now, +5 packs of any set, unlock all titles and card backs, make all owned
+  cards premium, free arena entry, reroll an arena draft pick, unlock Master mode in every story. The Win cheat now also
+  ends battles that block a normal win.
+- **For expansions and mods:** daily quests from an extension (such as lore dailies) can use the game's own Daily Quests
+  window, with today's choice of two, Skip and rewards on the normal reward screen.
+- The F10 menu fits its window and can be resized.
+- AI opponents no longer emote during story and tutorial battles.
+
 ## 1.0.6 — the tutorial plays through, Bethesda.net installs start
 
 - **The tutorial no longer gets stuck after the third chapter:** a closed window left behind in the game's window list made

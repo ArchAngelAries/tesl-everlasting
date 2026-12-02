@@ -23,7 +23,17 @@ namespace OfflineEngine
         private const int MaxTicks = 60000;
         private const float MaxSeconds = 90f;
 
+        // The diagnostic driver waits for this before it ends the process.
+        public static bool Running;
         public static IEnumerator Run(string dir)
+        {
+            Running = true;
+            IEnumerator matches = RunMatches(dir);
+            try { while (matches.MoveNext()) yield return matches.Current; }
+            finally { Running = false; }
+        }
+
+        private static IEnumerator RunMatches(string dir)
         {
             yield return null;
             OfflineNativeMatch.PrepareEngine();
@@ -71,7 +81,7 @@ namespace OfflineEngine
             string resultsPath = Path.Combine(dir, "results.tsv");
             HashSet<string> done = new HashSet<string>();
             if (File.Exists(resultsPath)) foreach (string line in File.ReadAllLines(resultsPath)) { int tab = line.IndexOf('\t'); if (tab > 0) done.Add(line.Substring(0, tab)); }
-            else File.WriteAllText(resultsPath, "match\tdeck_a\tdeck_b\tseed\tresult\tfirst\tturns_a\tturns_b\thealth_a\thealth_b\trunes_lost_a\trunes_lost_b\tticks\tms\terror\n");
+            else File.WriteAllText(resultsPath, "match\tdeck_a\tdeck_b\tseed\tresult\tfirst\tturns_a\tturns_b\thealth_a\thealth_b\trunes_lost_a\trunes_lost_b\tticks\tms\terror\tpolicy_a\tpolicy_b\n");
             int played = 0, failed = 0;
             foreach (string line in File.ReadAllLines(Path.Combine(dir, "matches.tsv")))
             {
@@ -81,20 +91,82 @@ namespace OfflineEngine
                 if (!decks.ContainsKey(f[1]) || !decks.ContainsKey(f[2])) row = "error\t\t\t\t\t\t\t\t0\t0\tunknown deck";
                 else
                 {
-                    try { row = Play(config, decks[f[1]], decks[f[2]], int.Parse(f[3])); played++; }
-                    catch (Exception e) { row = "error\t\t\t\t\t\t\t\t0\t0\t" + Clean(e.GetType().Name + ": " + e.Message); failed++; }
+                    // optional columns 5 and 6: each seat's decision-maker (OfflineAiPolicy: strategic, random or greedy;
+                    // AI strength measurement, tracker AGT-6)
+                    string pa = f.Length > 4 ? OfflineAiPolicy.Known(f[4]) : OfflineAiPolicy.Strategic, pb = f.Length > 5 ? OfflineAiPolicy.Known(f[5]) : OfflineAiPolicy.Strategic;
+                    try { row = Play(config, decks[f[1]], decks[f[2]], int.Parse(f[3]), pa, pb) + "\t" + pa + "\t" + pb; played++; }
+                    catch (Exception e)
+                    {
+                        row = "error\t\t\t\t\t\t\t\t0\t0\t" + Clean(e.GetType().Name + ": " + e.Message); failed++;
+                        UnityEngine.Debug.LogError("OFFLINE DECK GAUNTLET: " + f[0] + " failed: " + e);   // stack for the log (ENG-15)
+                    }
                 }
                 File.AppendAllText(resultsPath, f[0] + "\t" + f[1] + "\t" + f[2] + "\t" + f[3] + "\t" + row + "\n");
                 yield return null;
             }
-            File.WriteAllText(Path.Combine(dir, "done.txt"), "played\t" + played + "\nfailed\t" + failed + "\n");
-            UnityEngine.Debug.Log("OFFLINE DECK GAUNTLET: " + played + " played, " + failed + " failed -> " + resultsPath);
+            File.WriteAllText(Path.Combine(dir, "done.txt"), "played\t" + played + "\nfailed\t" + failed + "\nbetray_events\t" + BetrayEvents + "\nbetray_shown\t" + BetrayShown + "\nbetray_matches\t" + BetrayMatches + "\n");
+            StringBuilder plays = new StringBuilder("card_id\tcard\tplays\tmatches\n");
+            foreach (KeyValuePair<int, int> e in Plays)
+            {
+                Card card = config.FindCardById(e.Key);
+                plays.Append(e.Key).Append('\t').Append(card == null ? "?" : Clean(card.Name)).Append('\t').Append(e.Value).Append('\t').Append(PlayMatches[e.Key]).Append('\n');
+            }
+            File.WriteAllText(Path.Combine(dir, "plays.tsv"), plays.ToString());
+            UnityEngine.Debug.Log("OFFLINE DECK GAUNTLET: " + played + " played, " + failed + " failed, Betray events " + BetrayEvents + " (shown " + BetrayShown + ") in " + BetrayMatches + " matches -> " + resultsPath);
             yield return new WaitForSeconds(1f);
             Process.GetCurrentProcess().Kill();
         }
 
         // Diagnostics (<dir>/debug.txt present): seeded deck vs requested deck, and what each side actually played.
-        private static bool Debugging;
+        private static bool Debugging, lostReported;
+        // ENG-25: Betray sacrifices (EventBetray) and their replays announced to the client (MOVE_CARDS into the Betray zone)
+        private static int BetrayEvents, BetrayShown, BetrayMatches;
+        // Plays of each card, and the matches with at least one, in completed matches of this process (<dir>/plays.tsv)
+        private static readonly Dictionary<int, int> Plays = new Dictionary<int, int>(), PlayMatches = new Dictionary<int, int>();
+        private static void CountBetrays(Simulation sim)
+        {
+            IList log = historyMessages == null ? null : historyMessages.GetValue(sim.HistoryLog) as IList;
+            if (log == null) return;
+            int events = 0;
+            HashSet<int> seen = new HashSet<int>();
+            foreach (object o in log)
+            {
+                HistoryItem h = (HistoryItem)o;
+                // Each play writes one ActionPlayToBoard, and its first card is the one played (a Betray replay is a play of its own).
+                if (h.Type == HistoryType.ActionPlayToBoard && h.AffectedCardsArray.Count > 0)
+                {
+                    int id = h.AffectedCardsArray[0].CardId, n;
+                    Plays.TryGetValue(id, out n); Plays[id] = n + 1;
+                    if (seen.Add(id)) { PlayMatches.TryGetValue(id, out n); PlayMatches[id] = n + 1; }
+                }
+                if (h.Type == HistoryType.EventBetray) events++;
+                if (h.Type == HistoryType.ActionMoveCards && h.AffectedCardsArray.Count > 0 && h.AffectedCardsArray[0].CurrentPosition.GameZoneName == (int)GameZoneName.Betray) BetrayShown++;
+            }
+            BetrayEvents += events; if (events > 0) BetrayMatches++;
+        }
+        private static readonly System.Reflection.FieldInfo historyMessages = HarmonyLib.AccessTools.Field(typeof(HistoryLog), "_messageLog");
+        // ENG-15: a card that says it is on the board but is in none of its owner's zones (MoveToDeathrattle later throws
+        // "is in null zone"). Logs the first one per process with the recent history.
+        private static void ReportLostCard(Simulation sim, int tick)
+        {
+            List<ServerCard> lost = sim.CardCatalog.GatherCardList(delegate(ServerCard c) {
+                return c.CurrentGameZoneType == GameZoneType.Board && sim.CardCatalog.FindNameOfZoneThatContainsCardInstance(c) == GameZoneName.None; });
+            if (lost.Count == 0) return;
+            lostReported = true;
+            StringBuilder text = new StringBuilder("OFFLINE DECK GAUNTLET: lost card at tick " + tick + ":");
+            foreach (ServerCard c in lost)
+                text.Append(" " + c.GetCardName() + " uid " + c.NetUid.Id + " owner " + c.OwnerNetId.Id + " original " + c.OriginalOwnerNetId.Id + " zone " + c.CurrentGameZoneName
+                    + " lane " + c.CurrentLaneIndex + " health " + c.CurrentHealth + ";");
+            IList log = historyMessages == null ? null : historyMessages.GetValue(sim.HistoryLog) as IList;
+            if (log != null)
+                for (int i = Math.Max(0, log.Count - 60); i < log.Count; i++)
+                {
+                    HistoryItem h = (HistoryItem)log[i];
+                    text.Append("\n  " + h.Type + " actor " + h.ActorCardNetUid + " target " + h.TargetCardNetUid);
+                    for (int k = 0; k < h.AffectedCardsArray.Count; k++) text.Append(" [" + h.AffectedCardsArray[k].CardNetUid + " z" + h.AffectedCardsArray[k].CurrentPosition.GameZoneName + "]");
+                }
+            UnityEngine.Debug.LogError(text.ToString());
+        }
         private static int Matching(PlayerState p, List<int> requested)
         {
             Dictionary<int, int> want = new Dictionary<int, int>();
@@ -131,7 +203,7 @@ namespace OfflineEngine
         }
 
         // One full match; returns "result first turns_a turns_b health_a health_b runes_a runes_b ticks ms error".
-        private static string Play(GameConfiguration config, List<int> a, List<int> b, int seed)
+        private static string Play(GameConfiguration config, List<int> a, List<int> b, int seed, string policyA, string policyB)
         {
             Simulation sim = new Simulation();
             Stopwatch clock = Stopwatch.StartNew();
@@ -149,6 +221,7 @@ namespace OfflineEngine
                             SecretKey = "deck-gauntlet-" + slot, SpectatorKey = "deck-gauntlet-observer-" + slot };
                     }
                     OrdinaryMatchRules.ValidateStart(info);
+                    OfflineAiPolicy.Set(sim, "Gauntlet 0", policyA, "Gauntlet 1", policyB, seed);
                     LifecycleRestoration.Start(sim, null, info);
                     int ticks = 0, first = -1;
                     string error = "";
@@ -157,8 +230,10 @@ namespace OfflineEngine
                         if (ticks >= MaxTicks) { error = "tick limit"; break; }
                         if ((ticks & 255) == 0 && clock.ElapsedMilliseconds > MaxSeconds * 1000) { error = "time limit"; break; }
                         LifecycleRestoration.FixedUpdate(sim); ticks++;
+                        if (Debugging && !lostReported) ReportLostCard(sim, ticks);
                         if (first < 0 && sim._gameState.GamePhase == GamePhase.MainLoop && sim._turnStateStack.Count > 0) first = sim._turnStateStack.Peek().TurnPlayerIndex;
                     }
+                    CountBetrays(sim);
                     // sim.Players is not in StartInfo slot order: find each deck's player by its seeded starting deck.
                     PlayerState p0 = sim.Players[0], p1 = sim.Players[1];
                     if (Matching(p0, b) + Matching(p1, a) > Matching(p0, a) + Matching(p1, b)) { p0 = sim.Players[1]; p1 = sim.Players[0]; }
@@ -175,6 +250,7 @@ namespace OfflineEngine
                 }
                 finally
                 {
+                    OfflineAiPolicy.Clear();
                     RuneProphecyRestoration.Clear(sim);
                     if (sim.PlayerServiceClients != null) foreach (PlayerServiceClient client in sim.PlayerServiceClients) if (client != null) client.Stop();
                 }

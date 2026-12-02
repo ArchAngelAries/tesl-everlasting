@@ -327,8 +327,6 @@ namespace OfflineEngine
                     if (CanActivate(card, PlayerArgs(catalog, player, opponent, null)))
                     {
                         ActivatedAbility a = card.ActivatedAbility;
-                        if (a.AbilityGroups.Count != 1)
-                            throw new NotSupportedException("Activated abilities with several groups are not restored for card " + card.CardId + ".");
                         List<CardNetUid> targets = SpellTargets(catalog, card, a.TargetingType, a.GatherAllEffects(), a.TargetSelectors, players, false, false);
                         List<BoardLaneTarget> lanes = LaneTargets(catalog, card, a.TargetingType, a.TargetSelectors, player, opponent);
                         if (CardCommandUtilities.TargetRequirementsMet(a.TargetingType, targets.Count > 0 || lanes.Count > 0))
@@ -358,6 +356,13 @@ namespace OfflineEngine
             return item;
         }
 
+        // A Slay that can raise itself again and battles the chosen creature (Mulaamnir).
+        private static bool RepeatsBattle(TriggeredEffect e)
+        {
+            return e.TriggerType == EffectTriggerType.Slay && e.AllowReentrancy && e.EffectGroup.Effects.Exists(delegate(Effect x) {
+                return x.CardActions.Exists(delegate(CardEffectAction a) { return a.Action is CardActions.Fight; }); });
+        }
+
         public static CardCommandItem EffectCommands(ServerCardCatalog c, ServerEffectUtilities.TriggerContext ctx, PlayerState p, PlayerState o, List<PlayerState> ps, List<CustomDisplayCard> display)
         {
             if (OfflineConsumeChoices.Supported(ctx) && ctx.DidMainEffectsRun) return OfflineConsumeChoices.Commands(c, ctx, display);
@@ -382,7 +387,13 @@ namespace OfflineEngine
             CardCommandItem item = NewItem(c, e.ClientTargetingType == PlayTargetingType.RequiredTarget);
             CardCommandState command = new CardCommandState { CardNetUid = ctx.EffectOwner.NetUid.Id, ValidCardCommandMask = (int)CardCommand.ChooseTarget,
                 TargetingPromptLocKey = e.TargetingPrompt.RawKey ?? "" };
-            foreach (CardNetUid t in SpellTargets(c, ctx.EffectOwner, e.ClientTargetingType, e.EffectGroup.Effects, e.TargetSelectors, ps, false, e.ItemUsesWielderAsEffectSource)) command.PlayTargets.Add(t.Id);
+            foreach (CardNetUid t in SpellTargets(c, ctx.EffectOwner, e.ClientTargetingType, e.EffectGroup.Effects, e.TargetSelectors, ps, false, e.ItemUsesWielderAsEffectSource))
+            {
+                // ENG-28 option D: a creature that is already dying is not offered, so validation rejects it too.
+                ServerCard offered = c.FindDynamicCard(t);
+                if (RepeatsBattle(e) && offered != null && offered.HasSubtype(CardSubtype.Creature) && offered.IsDying()) continue;
+                command.PlayTargets.Add(t.Id);
+            }
             if (display != null) foreach (CustomDisplayCard d in display) if (d != null && d.HistoryCard != null) command.DisplayCards.Add(d.HistoryCard);
             command.LaneTargets.AddRange(LaneTargets(c, ctx.EffectOwner, e.ClientTargetingType, e.TargetSelectors, p, o));
             // No legal target: nothing to choose, so the trigger resolves without a target (its chosen-target actions find nothing).
@@ -431,7 +442,8 @@ namespace OfflineEngine
                     // Bound the selected slot against the live catalog before selecting
                     // or executing the decision; positionless cards keep the native zero.
                     if (decision.PositionIndex < 0 || ((mask & (int)CardCommand.PlayToPosition) == 0 && decision.PositionIndex != 0)) return false;
-                    bool fullLane = (mask & (int)CardCommand.PlayToPosition) != 0 && (c.FullBoardLanes & (1 << decision.LaneIndex)) != 0;
+                    // a full support board works like a full lane: the play names the support it replaces (ENG-76)
+                    bool fullLane = (mask & ((int)CardCommand.PlayToPosition | (int)CardCommand.PlayPositionless)) != 0 && (c.FullBoardLanes & (1 << decision.LaneIndex)) != 0;
                     if (fullLane != (decision.DiscardCardNetUids.Count == 1) || decision.DiscardCardNetUids.Count > 1) return false;
                     if (fullLane && !list.FullLaneCardUids.Contains(decision.DiscardCardNetUids[0])) return false;
                     if ((mask & (int)CardCommand.PlayToEquip) != 0 && !c.EquipTargets.Contains(decision.EquipCardNetUid) && !c.LaneTargets.Contains(decision.LaneTarget)) return false;
@@ -484,7 +496,14 @@ namespace OfflineEngine
             if (lane == null) return false;
             bool creature = board.Name == GameZoneName.CreatureBoard;
             if (!creature)
-                return decision.PositionIndex == 0 && decision.DiscardCardNetUids.Count == 0 && !lane.IsLaneFull();
+            {
+                bool replaces = decision.DiscardCardNetUids.Count == 1;
+                if (decision.PositionIndex != 0 || lane.IsLaneFull() != replaces) return false;
+                if (!replaces) return true;
+                ServerCard support = catalog.FindDynamicCard(new CardNetUid(decision.DiscardCardNetUids[0]));
+                return board.Name == GameZoneName.SupportBoard && support != null && support.OwnerNetId == player.NetId && support.CurrentGameZoneName == board.Name
+                    && support.CurrentLaneIndex == decision.LaneIndex && support.QueryAttribute(AttributeType.Indestructible).Value <= 0;
+            }
             // Other lane implementations need separate explicit slot semantics.
             if (!(lane is SizedCardLane) && !(lane is InfiniteCardLane))
                 throw new NotSupportedException("Offline creature insertion requires a native list lane.");

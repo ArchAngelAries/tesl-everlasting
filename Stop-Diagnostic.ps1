@@ -1,10 +1,11 @@
 $ErrorActionPreference = 'Stop'
-$recordPath = Join-Path $PSScriptRoot 'diagnostic-run.json'
+. (Join-Path $PSScriptRoot 'Paths.ps1')
+$recordPath = Join-Path (Get-TeslOutDir) 'diagnostic-run.json'
 if (!(Test-Path -LiteralPath $recordPath)) { return }
 $record = Get-Content -LiteralPath $recordPath | ConvertFrom-Json
 $process = Get-CimInstance Win32_Process -Filter ('ProcessId=' + [int]$record.Pid)
 if (!$process) { return }
-$gameRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$gameRoot = Get-TeslGameRoot
 $exePath = Join-Path $gameRoot 'The Elder Scrolls Legends.exe'
 $recordTime = if ($record.StartedUtc -is [DateTime]) { $record.StartedUtc.ToUniversalTime() } else { [DateTimeOffset]::Parse($record.StartedUtc).UtcDateTime }
 if ($process.ExecutablePath -ne $exePath -or $process.CommandLine -notmatch '--tesl-offline' -or

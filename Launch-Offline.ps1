@@ -1,7 +1,7 @@
 param([switch]$NoWait)
 $ErrorActionPreference = 'Stop'
-$gameRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (Get-Process -Name 'The Elder Scrolls Legends' -ErrorAction SilentlyContinue) { throw 'Close the running game before starting offline play.' }
+. (Join-Path $PSScriptRoot 'Paths.ps1'); $gameRoot = Get-TeslGameRoot
+if (Get-TeslGameProcess $gameRoot) { throw 'Close the running game before starting offline play.' }
 $exe = Join-Path $gameRoot 'The Elder Scrolls Legends.exe'
 foreach ($relative in @('BepInEx/patchers/TESLOffline','BepInEx/plugins/TESLOffline')) { New-Item -ItemType Directory -Path (Join-Path $gameRoot $relative) -Force | Out-Null }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build/TESL.Offline.Access.dll') -Destination (Join-Path $gameRoot 'BepInEx/patchers/TESLOffline/TESL.Offline.Access.dll')
@@ -18,5 +18,5 @@ $process = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirecto
 Get-Content (Join-Path $PSScriptRoot 'diagnostic-run.json')
 if (!$NoWait) {
     try { $process.WaitForExit() }
-    finally { if (!(Get-Process -Name 'The Elder Scrolls Legends' -ErrorAction SilentlyContinue)) { & (Join-Path $PSScriptRoot 'Disable-Offline.ps1') } }
+    finally { if (!(Get-TeslGameProcess $gameRoot)) { & (Join-Path $PSScriptRoot 'Disable-Offline.ps1') } }
 }

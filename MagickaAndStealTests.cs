@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CcgRpc;
 using SPTESL;
 
@@ -121,6 +122,56 @@ namespace OfflineEngine
                 if (square4 && tex.format != UnityEngine.TextureFormat.DXT1 && tex.format != UnityEngine.TextureFormat.DXT5) throw new InvalidOperationException("Mod art is not compressed: " + tex.format);
             });
 
+            // ENG-33 (gauntlet 2026-11-29, deck L116): A New Era moves enemy creatures to the caster's deck (native ReturnToDeckNewOwner)
+            // and friendly ones with ReturnToDeck. Native ShouldBeDiscarded discards an item whose wielder left the board, either way.
+            test("a-new-era-shuffles-equipped-creatures-and-discards-their-items", delegate {
+                using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Crab))
+                {
+                    Simulation s = f.Sim; int me = s._turnStateStack.Peek().ActivePlayerIndex, enemy = 1 - me;
+                    int itemId = Find(config, "Item", new[] { "Steel Sword", "Iron Sword", "Steel Dagger", "Iron Mace" });
+                    ServerCard[] wielders = { f.CreateIn(Leviathan, me, GameZoneName.CreatureBoard, 0), f.CreateIn(Leviathan, enemy, GameZoneName.CreatureBoard, 0) };
+                    ServerCard[] items = { Equipped(f, itemId, me, wielders[0]), Equipped(f, itemId, enemy, wielders[1]) };
+                    int plain = GameManager.Instance.GetCard(Leviathan).GetIntegerAttribute(AttributeType.Attack);
+                    ServerCard era = f.Create(NewEra, me, GameZoneName.Hand);
+                    f.Mana(me, 20); f.Refresh(me);
+                    int deck = f.DeckCount(me), enemyDeck = f.DeckCount(enemy);
+                    try { f.Play(era, null, me); }
+                    catch (NotSupportedException ex) { throw new InvalidOperationException(ex.Message + AfterException(f, era, wielders[1], me)); }
+                    Require(f.DeckCount(me) == deck + 2 && f.DeckCount(enemy) == enemyDeck && era.CurrentGameZoneName == GameZoneName.Cemetery,
+                        "A New Era: deck " + deck + "->" + f.DeckCount(me) + ", enemy deck " + enemyDeck + "->" + f.DeckCount(enemy) + ", card " + era.CurrentGameZoneName);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        int owner = i == 0 ? me : enemy;
+                        Require(wielders[i].OwnerNetId == s.Players[me].NetId && wielders[i].CurrentGameZoneName == GameZoneName.Deck
+                            && wielders[i].QueryAttribute(AttributeType.Attack).Value == plain, "Creature " + i + ": zone " + wielders[i].CurrentGameZoneName
+                            + ", owner " + wielders[i].OwnerNetId.Id + ", attack " + wielders[i].QueryAttribute(AttributeType.Attack).Value + " of " + plain);
+                        Require(f.CemeteryHas(owner, itemId) && s.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, s.Players[owner].NetId, GameZoneName.ItemBoard).Count == 0,
+                            "The item of creature " + i + " is not in its owner's discard pile: " + items[i].CurrentGameZoneName);
+                    }
+                    f.EndTurn();
+                }
+            });
+            // Which other owner changes meet the guard: a dead creature's item must not still point at it when the opponent raises it.
+            test("a-dead-equipped-creature-can-be-raised-by-the-opponent", delegate {
+                using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Crab))
+                {
+                    Simulation s = f.Sim; int me = s._turnStateStack.Peek().ActivePlayerIndex, enemy = 1 - me;
+                    int itemId = Find(config, "Item", new[] { "Steel Sword", "Iron Sword", "Steel Dagger", "Iron Mace" });
+                    ServerCard wielder = f.CreateIn(Leviathan, enemy, GameZoneName.CreatureBoard, 0);
+                    Equipped(f, itemId, enemy, wielder);
+                    ServerCard javelin = f.Create(Javelin, me, GameZoneName.Hand);
+                    f.Mana(me, 20); f.Refresh(me);
+                    f.Play(javelin, wielder, me);
+                    List<ServerCard> dead = s.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return c.CardId == Leviathan; }, s.Players[enemy].NetId, GameZoneName.Cemetery);
+                    Require(dead.Count == 1 && f.CemeteryHas(enemy, itemId), "The equipped creature and its item did not die.");
+                    GameZoneOperationResult moved = GameZoneOperationResult.Failed;
+                    int end = f.LaneCount(me, 0);
+                    f.Event(delegate { moved = ServerCardCatalog.MoveCard(DecisionRestoration.State(s, s._turnStateStack.Peek()), new GameZoneId(s.Players[enemy].NetId, GameZoneType.Cemetery),
+                        new GameZoneId(s.Players[me].NetId, GameZoneType.Board), dead[0].InstanceId, new GameZone.Position { LaneIndex = 0, CardIndex = end }, ServerCardCatalog.MoveOperationType.Untyped); });
+                    Require(moved == GameZoneOperationResult.Succeeded && dead[0].OwnerNetId == s.Players[me].NetId, "Raising the opponent's dead creature failed: " + moved);
+                }
+            });
+
             test("stolen-creature-keeps-its-equipped-items", delegate {
                 using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Crab))
                 {
@@ -151,6 +202,32 @@ namespace OfflineEngine
             });
         }
 
+        private const int NewEra = 1789830533, Leviathan = 1427457192, Javelin = -751645406;
+        private static void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
+        private static ServerCard Equipped(OriginalTargetedSummonTests.LifecycleFixture f, int itemId, int owner, ServerCard wielder)
+        {
+            ServerCard item = f.CreateIn(itemId, owner, GameZoneName.ItemBoard, 0);
+            f.Event(delegate { CardActions.Equip.StaticExecute(DecisionRestoration.State(f.Sim, f.Sim._turnStateStack.Peek()), item, wielder, 0); });
+            Require(item.ItemTarget == wielder.InstanceId, "Fixture equip failed.");
+            return item;
+        }
+        // What a live match does next: Unity logs the exception and calls FixedUpdate again on the next tick.
+        private static string AfterException(OriginalTargetedSummonTests.LifecycleFixture f, ServerCard played, ServerCard enemyCreature, int player)
+        {
+            int thrown = 0, readyAt = -1; string last = "";
+            for (int tick = 0; tick < 500 && readyAt < 0; tick++)
+            {
+                try { LifecycleRestoration.FixedUpdate(f.Sim); } catch (Exception ex) { thrown++; last = ex.GetType().Name + ": " + ex.Message; }
+                if (OriginalTargetedSummonTests.Ready(f.Sim)) readyAt = tick;
+            }
+            TurnState t = f.Sim._turnStateStack.Peek();
+            string sequence = t.CurrentSequence == null ? "none" : t.CurrentSequence.Type + " stage " + t.CurrentSequence.Stage;
+            string end = "not tried";
+            if (readyAt >= 0) { try { f.EndTurn(); end = "ok"; } catch (Exception ex) { end = ex.Message; } }
+            return " | next ticks: thrown " + thrown + " last '" + last + "' readyAt " + readyAt + " sequence " + sequence
+                + " rejection '" + DecisionRestoration.LastPlayRejection + "' card " + played.CurrentGameZoneName + " enemy creature " + enemyCreature.CurrentGameZoneName
+                + " mana " + f.Sim.Players[player].QueryAttribute(AttributeType.Mana).Value + " end turn " + end;
+        }
         private static int Find(GameConfiguration config, string definition, string[] names)
         {
             foreach (string name in names)

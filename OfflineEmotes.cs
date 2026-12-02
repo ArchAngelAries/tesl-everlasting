@@ -324,6 +324,7 @@ namespace OfflineEngine
         // The AI says this emote now (also the entry point for a future AI-player mod).
         public static bool AiEmote(UserEmoteType type)
         {
+            if (!AiMayEmote(OfflineNativeMatch.CurrentScenarioId)) return false;
             BoardInputController board = UnityEngine.Object.FindObjectOfType<BoardInputController>();
             if (board == null) return false;
             if (OpponentIsCreature(board)) return false;   // beasts, monsters and constructs have no voice of their own
@@ -496,16 +497,19 @@ namespace OfflineEngine
             if (host != null) host.StartCoroutine(Watch(board));
         }
 
+        // Story battles, the tutorial and puzzles (any match with a scenario id) are scripted: the AI never emotes there.
+        public static bool AiMayEmote(int scenarioId) { return scenarioId == 0; }
+
         public static void OpponentTurnPostfix(BoardInputController __instance)
         {
-            if (!AiEmotesEnabled || host == null || !OpponentIsAi(__instance)) return;
+            if (!AiEmotesEnabled || !AiMayEmote(OfflineNativeMatch.CurrentScenarioId) || host == null || !OpponentIsAi(__instance)) return;
             if (!ReferenceEquals(currentBoard, __instance)) NewMatch(__instance);
             if (spokenThisMatch.Add("opening")) Say(Pick(CurrentTemperament, "opening"), 1.5f);
         }
 
         public static void HumanEmotePostfix(BoardInputController __instance, UserEmoteType emoteType)
         {
-            if (!AiEmotesEnabled || host == null || !OpponentIsAi(__instance)) return;
+            if (!AiEmotesEnabled || !AiMayEmote(OfflineNativeMatch.CurrentScenarioId) || host == null || !OpponentIsAi(__instance)) return;
             if (!ReferenceEquals(currentBoard, __instance)) NewMatch(__instance);
             float now = Time.realtimeSinceStartup;
             humanEmoteTimes.Add(now); humanEmoteTimes.RemoveAll(delegate(float x) { return now - x > 8f; });

@@ -10,10 +10,94 @@ namespace OfflineEngine
     public static class StoryLaneRuleTests
     {
         private const int Mudcrab = 620729069;
+        private const int FinalBattlePart1 = 1500916628; // IOM_Act3_Ep6_FinalBattle_Part1
+        private const int SheogorathsWrath = 869229223;
+        private const int GarnagScenario = -1380282446; // DBH_Act3_Ep6_Garnag
+        private const int GarnagSecondDeck = 124046455; // Deck_DBH_Andronica_Kill (no card list in the installed data)
         private const int WindyScenario = 1569860756; // TFH_Act2_Chapter9 (installed, Windy lanes)
 
         public static void Run(GameConfiguration config, Action<string, Action> test)
         {
+            // IOM_Act3_Ep6_FinalBattle_Part1: Sheogorath draws and plays Sheogorath's Wrath for free (DrawAndPlayCard,
+            // RequireProphecyToPlay false). The 2026-11-28 Isle of Madness run froze there: that interrupt kind was refused.
+            test("story-forced-draw-and-play-casts-the-card", delegate {
+                Scenario scenario = config.Scenarios.Find(delegate(Scenario x) { return x.ResourceId.Id == FinalBattlePart1; });
+                PlayerActions.DrawAndPlayCard forced = null;
+                foreach (TriggeredEffect te in scenario.TriggeredEffects)
+                    foreach (Effect e in te.EffectGroup.Effects)
+                        foreach (PlayerEffectAction pa in e.PlayerActions)
+                        {
+                            PlayerActions.DrawAndPlayCard x = pa.Action as PlayerActions.DrawAndPlayCard;
+                            if (x != null && !x.RequireProphecyToPlay) forced = x;
+                        }
+                Require(forced != null, "The finale has no forced DrawAndPlayCard.");
+                using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Mudcrab))
+                {
+                    Simulation s = f.Sim; int me = s._turnStateStack.Peek().ActivePlayerIndex, foe = 1 - me;
+                    if (s.Players[me].PlayerType != (int)PlayerType.Normal) s.Players[me].PlayerType = (int)PlayerType.Normal;
+                    ServerCard wrath = f.Create(SheogorathsWrath, me, GameZoneName.Deck);
+                    ServerCard crab = f.CreateIn(Mudcrab, foe, GameZoneName.CreatureBoard, 0);
+                    f.Mana(me, 0);
+                    TurnState turn = s._turnStateStack.Peek();
+                    f.Event(delegate {
+                        forced.Execute(new PlayerActionArguments(DecisionRestoration.State(s, turn), new List<PlayerState> { s.Players[me] },
+                            new CardConditionalArguments(s.CardCatalog, f.Avatar(me), null, null, null, null, LaneIdentifier.GetInvalid()),
+                            new PlayerConditionalArguments(s.CardCatalog, s.Players[me], null, null, null, s.Players[foe]), new TriggerConditionalArguments(0, AttributeType.None), -1));
+                    });
+                    f.Until(delegate { TurnState top = s._turnStateStack.Peek(); return wrath.CurrentGameZoneName == GameZoneName.Prophecy && top.CurrentCommandItem != null && top.CurrentSequence == null; });
+                    CardCommandList list = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                    Require(list.ValidCommands.Count == 1 && list.ValidCommands[0].CardNetUid == wrath.NetUid.Id, "The forced play offered " + list.ValidCommands.Count + " commands.");
+                    int mask = list.ValidCommands[0].ValidCardCommandMask;
+                    Require((mask & ((int)CardCommand.PlayToHand | (int)CardCommand.DeclineToPlay)) == 0 && (mask & (int)CardCommand.PlayPositionless) != 0,
+                        "The forced play is not play-only: mask " + mask);
+                    // In the finale the AI (Sheogorath) is the one casting it: its chooser must pick the play, even though it
+                    // banishes its own side too.
+                    Decision ai = StrategicDecisionRestoration.ChooseDecision(s, list);
+                    Require(ai != null && ai.Type == CcgRpc.DecisionType.Play && ai.ActorCardNetUid == wrath.NetUid.Id && CommandRestoration.ValidateDecision(ai, list, s.CardCatalog, s.Players[me]),
+                        "The AI did not choose the forced play: " + (ai == null ? "null" : ai.Type + " actor " + ai.ActorCardNetUid));
+                    f.Play(wrath, null, me);
+                    f.Until(delegate { return OriginalTargetedSummonTests.Ready(s); });
+                    Require(crab.CurrentGameZoneName != GameZoneName.CreatureBoard && wrath.CurrentGameZoneName != GameZoneName.Prophecy,
+                        "Sheogorath's Wrath did not resolve: crab " + crab.CurrentGameZoneName + ", wrath " + wrath.CurrentGameZoneName);
+                }
+            });
+            // DBH_Act3_Ep6_Garnag: a scenario effect changes the opponent (ChangePlayerInfo: avatar, deck, health) when hurt;
+            // the 2026-11-27 Dark Brotherhood run threw a NullReferenceException inside it.
+            test("story-change-player-info-runs-without-errors", delegate {
+                using (StoryScenarioRules.Prepare(config, GarnagScenario))
+                {
+                    Scenario scenario = config.Scenarios.Find(delegate(Scenario x) { return x.ResourceId.Id == GarnagScenario; });
+                    EngineTests.Fixture f = new EngineTests.Fixture(config);
+                    int found = 0;
+                    foreach (TriggeredEffect te in scenario.TriggeredEffects)
+                        foreach (Effect e in te.EffectGroup.Effects)
+                            foreach (PlayerEffectAction pa in e.PlayerActions)
+                            {
+                                PlayerActions.ChangePlayerInfo c = pa.Action as PlayerActions.ChangePlayerInfo;
+                                if (c == null) continue;
+                                found++;
+                                string info = "trigger " + te.TriggerType + ", avatar " + (c.AvatarInfoId == null ? "null" : c.AvatarInfoId.resourceId.ToString())
+                                    + ", deck " + (c.NewDeckId == null ? "null" : c.NewDeckId.resourceId.ToString()) + ", difficulty " + c.Difficulty + ", setHp " + c.SetNewHp
+                                    + ", hp " + (c.NewHp == null ? "null" : "set");
+                                CustomDeck deck = c.NewDeckId == null ? null : GameManager.Instance.Config.CustomDecks.Find(delegate(CustomDeck x) { return x.ResourceId.Id == c.NewDeckId.resourceId; });
+                                info += ", deck found " + (deck != null) + (deck == null ? "" : ", colors " + (deck.Colors == null ? "null" : deck.Colors.Count.ToString()) + ", presets " + (deck.Decks == null ? "null" : deck.Decks.Count.ToString()));
+                                if (deck != null && deck.Decks != null) foreach (PresetDeck pd in deck.Decks) info += " [" + pd.Difficulty + " cards " + (pd.Cards == null ? "null" : pd.Cards.Count.ToString()) + "]";
+                                UnityEngine.Debug.Log("OFFLINE STORY TEST: Garnag ChangePlayerInfo " + info);
+                                try
+                                {
+                                    c.Execute(new PlayerActionArguments(f.State, new List<PlayerState> { f.Two },
+                                        new CardConditionalArguments(f.Catalog, f.AvatarTwo, null, null, null, null, LaneIdentifier.GetInvalid()),
+                                        new PlayerConditionalArguments(f.Catalog, f.Two, null, null, null, f.One), new TriggerConditionalArguments(0, AttributeType.None), -1));
+                                }
+                                catch (Exception ex) { throw new InvalidOperationException("ChangePlayerInfo failed (" + info + "): " + ex); }
+                            }
+                    Require(found > 0, "Garnag has no ChangePlayerInfo effect.");
+                    Require(f.Catalog.FindCardCountInDeck(f.Two.NetId) > 0, "The opponent's new deck is empty.");
+                }
+                CustomDeck swapped = GameManager.Instance.Config.CustomDecks.Find(delegate(CustomDeck x) { return x.ResourceId.Id == GarnagSecondDeck; });
+                if (swapped != null) foreach (PresetDeck pd in swapped.Decks)
+                    Require(pd.Cards == null || pd.Cards.Count == 0, "The rebuilt deck list stayed in the installed configuration after the battle.");
+            });
             Lane(config, test, "story-lane-torment-damages-summoned-creature", CardLaneType.Torment, delegate(EngineTests.Fixture f) {
                 ServerCard crab = Enter(f, f.One, 0);
                 Require(crab.CurrentHealth == crab.QueryAttribute(AttributeType.MaxHealth).Value - 1, "Torment did not deal 1 damage."); });

@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 # Keeps the offline engine installed for normal launches (owner choice 2026-11-04). Installs the current build and records the
 # choice in .offline-user-data/engine-enabled, so Disable-Offline.ps1 (run after every diagnostic) refreshes the engine
 # instead of removing it. Undo with Disable-Offline.ps1 -Force -Forget.
-$gameRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+. (Join-Path $PSScriptRoot 'Paths.ps1'); $gameRoot = Get-TeslGameRoot
 $build = Join-Path $PSScriptRoot 'build'
 foreach ($pair in @(@('TESL.Offline.Access.dll', 'BepInEx/patchers/TESLOffline'), @('TESL.Offline.Engine.dll', 'BepInEx/plugins/TESLOffline'))) {
     $dir = Join-Path $gameRoot $pair[1]

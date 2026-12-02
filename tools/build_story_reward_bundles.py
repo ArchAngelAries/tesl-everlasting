@@ -5,7 +5,7 @@ a research-notes file of UESP mission rewards (path given as the first argument)
 the missions (rewards_<story>_actN_epN_<mission>[_A|_B|_C]); a mission's list is split across its lettered
 keys (first letter: the first card; later letters: the rest), which is an assumption. Generic puzzle keys
 (rewards_<n>_soul_gems, rewards_puzzle_<set>_pack) map by name. Unmatched keys are reported.
-Usage: python -I tools/build_story_reward_bundles.py   (from .analysis/offline-engine)
+Usage: python -I tools/build_story_reward_bundles.py   (from the engine checkout)
 """
 import csv, json, os, re, sys
 

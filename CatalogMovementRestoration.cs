@@ -48,7 +48,14 @@ namespace OfflineEngine
             PlayerState owner = state.Players.Find(delegate(PlayerState p) { return p.NetId == ownerId; });
             if (owner == null || owner.MatchStatValues == null || owner.MatchStatValues.Count <= 19) return false;
             GameZone.Position original = from.FindCardPosition(id);
-            if (original.LaneIndex < 0 || original.CardIndex < 0 || original.LaneIndex != card.CurrentLaneIndex) return false;
+            if (original.LaneIndex < 0 || original.CardIndex < 0) return false;
+            // Native SwapCreatureCardPositions (Bewildering Speed and other swaps) parks card A in a temporary InfiniteCardLane
+            // appended to the zone, resets A's lane to its original one (ChangeLane, so the lane-change triggers compare the
+            // real start and end lanes) and then moves it. Refusing that last move left A in the temporary lane, which the
+            // swap then removes: A was in no zone and its death threw "MoveToDeathrattle ... null zone" (ENG-15).
+            bool parkedForSwap = original.LaneIndex == from.LaneList.Count - 1 && from.LaneList[original.LaneIndex] is InfiniteCardLane
+                && card.CurrentLaneIndex >= 0 && card.CurrentLaneIndex < original.LaneIndex;
+            if (original.LaneIndex != card.CurrentLaneIndex && !parkedForSwap) return false;
             if (destination.LaneIndex < 0 || destination.LaneIndex >= to.LaneList.Count || destination.CardIndex < 0) return false;
             ICardLane sourceLane = from.LaneList[original.LaneIndex];
             ICardLane targetLane = to.LaneList[destination.LaneIndex];
@@ -155,7 +162,8 @@ namespace OfflineEngine
             // A creature stolen onto the other side keeps its items: they follow it to the new owner's item board (Transfer below;
             // the game's ReturnToBoardNewOwner logs the items' new state after the move). Other owner changes stay gated.
             bool stolenOnBoard = from.Name == GameZoneName.CreatureBoard && to.Name == GameZoneName.CreatureBoard;
-            if (ownerChanged && !stolenOnBoard && state.CardCatalog.GatherCardList(delegate(ServerCard c) { return c.ItemTarget == card.InstanceId; }).Count > 0)
+            // A wielder that leaves the board (A New Era) keeps no items: native ShouldBeDiscarded discards them, whoever owns it now (ENG-33).
+            if (ownerChanged && !stolenOnBoard && !leftBoard && state.CardCatalog.GatherCardList(delegate(ServerCard c) { return c.ItemTarget == card.InstanceId; }).Count > 0)
                 throw new NotSupportedException("Offline movement: ownership transfer of attached equipment has not been validated.");
             before = new List<EffectTriggerType>(); after = new List<EffectTriggerType>();
             if (leftBoard) before.Add(EffectTriggerType.BeforeCardLeavesBoard);

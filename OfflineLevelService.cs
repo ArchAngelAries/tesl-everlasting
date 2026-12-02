@@ -32,7 +32,7 @@ namespace OfflineEngine
         // Match end: a container-less Game reward carrying the XP (the client shows and claims it on the end screen).
         public static void AwardMatch(OfflinePlayerStateData d, string mode, bool won)
         {
-            int xp = XpFor(mode, won);
+            int xp = XpFor(mode, won) * d.RewardMultiplier();   // F10 rewards multiplier (1 by default)
             if (xp <= 0 || Level(d.xp) >= MaxLevel) return;
             Rewards.RewardDescription reward = new Rewards.RewardDescription();
             reward.rewardId = ++d.nextRewardId; reward.source = Rewards.RewardSource.Game;

@@ -38,7 +38,11 @@ a remote match is force-closed.
 | Section | Cheats |
 |---|---|
 | Currency | +1000 gold, +500 gems, +5 tickets |
-| Collection | Unlock all cards (full playsets), Unlock all premade decks, Free deck building (any number of copies of a card; decks up to 100 cards; offline only) |
+| Collection | Unlock all cards (full playsets), Unlock all premade decks, Free deck building (any number of copies of a card; decks up to 100 cards; offline only), Make all owned cards premium, Unlock all titles and card backs (avatars are always unlocked offline), +5 packs of any store set (pick the set with < and >; open them in the Store) |
+| Progression | Rewards x1 / x2 / x5 / x10 (multiplies match XP and daily quest rewards; x1 is the original game), +1 level, +10 levels (each level's reward waits on the next reward screen) |
+| Daily quests | Complete my daily quests (each gives its reward), Reroll my daily quests (unfinished ones), New daily quest now (up to three) |
+| Arena | Free arena entry (on/off: Solo and Versus Arena without gold or tickets), Reroll my arena draft pick (three new cards to choose from) |
+| Stories | Unlock Master mode in every story (without finishing Normal first) |
 | Current match (your turn) | +5 magicka now, +1 max magicka, Draw a card, Heal 10, Win the match, Trigger Beast Form (your werewolves change form), Restore a rune / Restore opponent's rune (also heals just above that rune), Heal opponent 10, return a card you pick from your discard pile to your hand |
 
 ## Support

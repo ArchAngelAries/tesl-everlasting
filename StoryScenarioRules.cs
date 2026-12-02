@@ -77,6 +77,7 @@ namespace OfflineEngine
             private readonly List<TriggeredEffect> oldEffects;
             private readonly List<Aura> oldAuras;
             private readonly ActivatedAbility oldAbility;
+            private readonly Dictionary<PresetDeck, List<DeckCardInfo>> filledDecks = new Dictionary<PresetDeck, List<DeckCardInfo>>();
             private bool disposed;
             public Scope(GameConfiguration config, Scenario scenario, Card avatar)
             {
@@ -97,13 +98,46 @@ namespace OfflineEngine
                 config.LaneTriggers[(int)CardLaneType.Stealth] = OrdinaryMatchRules.ShadowLane();
                 for (int i = 0; i < config.LaneTriggers.Length; i++) if (config.LaneTriggers[i] == null) config.LaneTriggers[i] = new LaneTrigger();
                 StoryLaneRules.Install(config.LaneTriggers, config);
+                FillSwapDecks();
                 CurrentScenarioId = scenario.ResourceId.Id; Active = true;
+            }
+            // A boss that changes form mid-battle (DBH Garnag: ChangePlayerInfo with a new deck) has the native action read
+            // PresetDeck.Cards from the live configuration, and the installed data never shipped those card lists: the
+            // action threw a NullReferenceException. Give such decks the same rebuilt list a battle's opening deck gets.
+            private void FillSwapDecks()
+            {
+                GameConfiguration live = GameManager.Instance != null && GameManager.Instance.Config != null ? GameManager.Instance.Config : config;
+                if (scenario.TriggeredEffects == null || live.CustomDecks == null) return;
+                foreach (TriggeredEffect te in scenario.TriggeredEffects)
+                {
+                    if (te == null || te.EffectGroup == null || te.EffectGroup.Effects == null) continue;
+                    foreach (Effect e in te.EffectGroup.Effects)
+                    {
+                        if (e == null || e.PlayerActions == null) continue;
+                        foreach (PlayerEffectAction pa in e.PlayerActions)
+                        {
+                            PlayerActions.ChangePlayerInfo change = pa == null ? null : pa.Action as PlayerActions.ChangePlayerInfo;
+                            if (change == null || change.NewDeckId == null) continue;
+                            int id = change.NewDeckId.resourceId;
+                            CustomDeck deck = live.CustomDecks.Find(delegate(CustomDeck x) { return x != null && x.ResourceId.Id == id; });
+                            if (deck == null || deck.Decks == null) continue;
+                            foreach (PresetDeck preset in deck.Decks)
+                                if (preset != null && (preset.Cards == null || preset.Cards.Count == 0) && !filledDecks.ContainsKey(preset))
+                                {
+                                    filledDecks[preset] = preset.Cards;
+                                    preset.Cards = OfflineAiDecks.Reconstruct(config, deck, preset);
+                                }
+                        }
+                    }
+                }
             }
             public void Dispose()
             {
                 if (disposed) return; disposed = true;
                 config.LaneTriggers = oldLanes; scenario.AvatarOverrides = oldAvatarOverrides; scenario.PlayerOverrides = oldPlayerOverrides;
                 avatar.TriggeredEffects = oldEffects; avatar.Auras = oldAuras; avatar.ActivatedAbility = oldAbility;
+                foreach (KeyValuePair<PresetDeck, List<DeckCardInfo>> filled in filledDecks) filled.Key.Cards = filled.Value;
+                filledDecks.Clear();
                 CurrentScenarioId = 0; Active = false;
             }
         }

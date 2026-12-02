@@ -170,6 +170,7 @@ namespace OfflineEngine
                 state.Mutate(EnsureStarted);
             snapshot = state.Snapshot();
             if (NeedsMasterReconciliation(snapshot)) state.Mutate(ReconcileMasterUnlocks);
+            FillBlockedChoices(state);
             Campaign.ListCampaignsResponse response = new Campaign.ListCampaignsResponse();
             response.resultCode = ResultCode.Ok;
             response.campaignDatas = state.Snapshot().campaigns;
@@ -281,6 +282,142 @@ namespace OfflineEngine
                     foreach (Campaign.IUserChapterData chapter in act.chapterData)
                         if (chapter.chapterId == chapterId) return chapter;
             return null;
+        }
+
+        // Saves the dialogue choice behind a won battle ("Play as Laaneth." / "Play as Swims-At-Night."), which later dialogue
+        // and battles ask for. The client sends it only with the match request (campaignData.introChoice), and dialogue with
+        // no real choice sends First too. So the battle is picked again as the client picks it (GetScenarioIdToLaunch): the
+        // first one whose requirements are met, with the sent choice as this event's own. It is saved only when that is the
+        // battle that was played, and it asks for this event's choice. A saved choice never changes. True when one was saved.
+        public static bool RecordBattleChoice(OfflinePlayerStateData d, int chapterEventId, int scenarioId, Campaign.IUserCampaignChoice sent, bool mastery)
+        {
+            SPTESL.ChapterEvent source = FindContentEvent(chapterEventId);
+            if (source == null || scenarioId == 0 || sent < Campaign.IUserCampaignChoice.First || sent > Campaign.IUserCampaignChoice.Third
+                || !source.GatedScenarios.Exists(delegate(SPTESL.GatedScenario g) { return AsksOwnChoice(g, chapterEventId); })) return false;
+            bool recorded = false;
+            foreach (Campaign.IUserCampaignData campaign in d.campaigns)
+            {
+                Campaign.IUserCampaignData user = campaign;
+                foreach (Campaign.IUserActData act in campaign.actData)
+                {
+                    if (act.isMastery != mastery) continue;
+                    foreach (Campaign.IUserChapterData chapter in act.chapterData)
+                        foreach (Campaign.IUserChapterEventData e in chapter.chapterEventData)
+                        {
+                            if (e.chapterEventId != chapterEventId || e.introChoice != Campaign.IUserCampaignChoice.None) continue;
+                            SPTESL.GatedScenario played = source.GatedScenarios.Find(delegate(SPTESL.GatedScenario g) {
+                                return g.RequiredOutcomes.TrueForAll(delegate(SPTESL.ChapterEventOutcome o) {
+                                    return IsOwnIntro(o, chapterEventId) ? o.ModalChoiceIndex == (int)sent - 1
+                                        : OfflineStories.Fulfilled(new List<SPTESL.ChapterEventOutcome> { o }, mastery, user); }); });
+                            int expected = played == null ? 0 : mastery && played.MasterScenario.resourceId != SPTESL.UniqueResourceId.GetInvalid().Id
+                                ? played.MasterScenario.resourceId : played.Scenario.resourceId;
+                            if (played == null || expected != scenarioId)
+                            {
+                                UnityEngine.Debug.LogWarning("OFFLINE CAMPAIGN: choice " + sent + " of event " + chapterEventId + " does not lead to the battle that was played ("
+                                    + scenarioId + ", not " + expected + "); no choice saved.");
+                                continue;
+                            }
+                            if (!AsksOwnChoice(played, chapterEventId)) continue;   // the player had no choice (no disguise to use)
+                            e.introChoice = sent; recorded = true;
+                        }
+                }
+            }
+            return recorded;
+        }
+
+        private static bool AsksOwnChoice(SPTESL.GatedScenario battle, int chapterEventId)
+        { return battle.RequiredOutcomes.Exists(delegate(SPTESL.ChapterEventOutcome o) { return IsOwnIntro(o, chapterEventId); }); }
+
+        private static bool IsOwnIntro(SPTESL.ChapterEventOutcome outcome, int chapterEventId)
+        { return outcome.ChapterEvent.resourceId == chapterEventId && outcome.ModalType == SPTESL.DialogueModalType.Intro; }
+
+        // Older versions did not save a battle's choice, and a few later battles need one: with none saved, no battle of that
+        // event can start, and the story stops there. Only then is the first option filled in (which one was played is not
+        // known): the later event is open and not won, none of its battles can start, and one could if earlier finished
+        // battles with no saved choice had their first option. The game's own stories only: a mod story can use its choices
+        // to unlock events for good. Each filled-in choice is listed in filledStoryChoices. With fix false it only counts.
+        public static int MissingBattleChoices(OfflinePlayerStateData d, bool fix)
+        {
+            if (content == null) return 0;
+            int filled = 0;
+            foreach (Campaign.IUserCampaignData campaign in d.campaigns)
+            {
+                Campaign.IUserCampaignData user = campaign;
+                if (OfflineStories.CampaignIds.Contains(user.campaignId)) continue;
+                List<Campaign.IUserChapterEventData> found = new List<Campaign.IUserChapterEventData>();
+                foreach (Campaign.IUserActData act in user.actData)
+                {
+                    bool mastery = act.isMastery;
+                    foreach (Campaign.IUserChapterData chapter in act.chapterData)
+                        foreach (Campaign.IUserChapterEventData e in chapter.chapterEventData)
+                        {
+                            SPTESL.ChapterEvent later = e.isComplete ? null : FindContentEvent(user.campaignId, e.chapterEventId);
+                            if (later == null || later.GatedScenarios.Count == 0) continue;
+                            if (!OfflineStories.Fulfilled(later.RequiredOutcomes, mastery, user)
+                                && (later.AltRequiredOutcomes.Count == 0 || !OfflineStories.Fulfilled(later.AltRequiredOutcomes, mastery, user))) continue;
+                            List<Campaign.IUserChapterEventData> needed = null;
+                            foreach (SPTESL.GatedScenario battle in later.GatedScenarios)
+                            {
+                                List<Campaign.IUserChapterEventData> missing = new List<Campaign.IUserChapterEventData>();
+                                bool possible = true;
+                                foreach (SPTESL.ChapterEventOutcome o in battle.RequiredOutcomes)
+                                {
+                                    // the event's own choice is made in its dialogue, before the battle
+                                    if (IsOwnIntro(o, e.chapterEventId) || OfflineStories.Fulfilled(new List<SPTESL.ChapterEventOutcome> { o }, mastery, user)) continue;
+                                    Campaign.IUserChapterEventData earlier = MissingChoice(user, mastery, o);
+                                    if (earlier == null) { possible = false; break; }
+                                    if (!missing.Contains(earlier)) missing.Add(earlier);
+                                }
+                                if (!possible) continue;
+                                if (missing.Count == 0) { needed = null; break; }   // this battle can start: nothing is blocked
+                                if (needed == null) needed = missing;
+                            }
+                            if (needed == null) continue;
+                            foreach (Campaign.IUserChapterEventData earlier in needed)
+                            {
+                                if (found.Contains(earlier)) continue;
+                                found.Add(earlier); filled++;
+                                if (!fix) continue;
+                                string key = FilledKey(earlier.chapterEventId, mastery);
+                                earlier.introChoice = Campaign.IUserCampaignChoice.First;
+                                if (!d.filledStoryChoices.Contains(key)) d.filledStoryChoices.Add(key);
+                            }
+                        }
+                }
+            }
+            return filled;
+        }
+
+        public static string FilledKey(int chapterEventId, bool mastery) { return chapterEventId + (mastery ? ":master" : ""); }
+
+        // The finished battle event whose missing choice this requirement asks for, if its first option would meet it.
+        private static Campaign.IUserChapterEventData MissingChoice(Campaign.IUserCampaignData user, bool mastery, SPTESL.ChapterEventOutcome needed)
+        {
+            if (needed.ModalType != SPTESL.DialogueModalType.Intro || needed.ModalChoiceIndex != 0) return null;
+            int id = needed.ChapterEvent.resourceId;
+            SPTESL.ChapterEvent source = FindContentEvent(user.campaignId, id);
+            if (source == null || !source.GatedScenarios.Exists(delegate(SPTESL.GatedScenario g) { return AsksOwnChoice(g, id); })) return null;
+            foreach (Campaign.IUserActData act in user.actData)
+                if (act.isMastery == mastery && act.actId == needed.Act.resourceId)
+                    foreach (Campaign.IUserChapterData chapter in act.chapterData)
+                        if (chapter.chapterId == needed.Chapter.resourceId)
+                            foreach (Campaign.IUserChapterEventData e in chapter.chapterEventData)
+                                if (e.chapterEventId == id) return e.isComplete && e.introChoice == Campaign.IUserCampaignChoice.None ? e : null;
+            return null;
+        }
+
+        // Fills in what MissingBattleChoices finds, after a checked backup of the profile. The choice and its marker are saved
+        // together; if any step fails, nothing changes, it is logged, and the story list still opens.
+        private static void FillBlockedChoices(OfflinePlayerState state)
+        {
+            try
+            {
+                if (MissingBattleChoices(state.Snapshot(), false) == 0) return;
+                int filled = 0;
+                string backup = state.BackUpAndMutate("before-story-choice", delegate(OfflinePlayerStateData d) { filled = MissingBattleChoices(d, true); });
+                UnityEngine.Debug.Log("OFFLINE CAMPAIGN: filled in " + filled + " missing story choice(s) that stopped a later battle. Profile backup: " + backup);
+            }
+            catch (Exception e) { UnityEngine.Debug.LogError("OFFLINE CAMPAIGN: missing story choices were NOT filled in; the profile is unchanged: " + e); }
         }
 
         // Mark a won chapter event complete (called by the match-result path).
@@ -446,6 +583,24 @@ namespace OfflineEngine
             }
             return true;
         }
+        // F10 cheat: start Master progress in every installed story that has Master battles, without finishing Normal first
+        // (the client shows the Master tab once its first act has a chapter). Returns how many stories.
+        public static int UnlockMaster(OfflinePlayerStateData d)
+        {
+            if (content == null) return 0;
+            int unlocked = 0;
+            foreach (SPTESL.Campaign source in content)
+            {
+                if (source == null || source.Acts.Count == 0 || source.Acts[0].Chapters.Count == 0 || !HasMasterScenarios(source)) continue;
+                Campaign.IUserCampaignData user = d.campaigns.Find(delegate(Campaign.IUserCampaignData x) { return x.campaignId == source.ResourceId.Id; });
+                if (user == null || Array.Exists(user.actData, delegate(Campaign.IUserActData x) { return x.isMastery && x.actId == source.Acts[0].ResourceId.Id; })) continue;
+                List<Campaign.IUserActData> acts = new List<Campaign.IUserActData>(user.actData);
+                acts.Add(NewAct(source.Acts[0], true)); user.actData = acts.ToArray();
+                unlocked++;
+            }
+            return unlocked;
+        }
+
         public static void ReconcileMasterUnlocks(OfflinePlayerStateData d)
         {
             if (content == null) return;

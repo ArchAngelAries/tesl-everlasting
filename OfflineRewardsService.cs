@@ -169,7 +169,7 @@ namespace OfflineEngine
         {
             if (string.IsNullOrEmpty(key) || key.StartsWith(OfflineLevelService.XpPrefix, StringComparison.Ordinal)) return false;
             foreach (string prefix in new string[] { ChoiceCardPrefix, ChoiceGoldPrefix, "arena_gold_", "arena_gems_", OfflineRankedService.BattleCardPrefix,
-                OfflineTitles.TitleBundlePrefix, "quest_pack_" })
+                OfflineTitles.TitleBundlePrefix, "quest_pack_", OfflineQuestService.ExtensionBundlePrefix })
                 if (key.StartsWith(prefix, StringComparison.Ordinal)) return true;
             string[] entries;
             if (Bundles.TryGetValue(key, out entries)) return entries.Length > 0;
@@ -425,6 +425,12 @@ namespace OfflineEngine
                 Rewards.AcceptRewardResponse.AcceptRewardResult.ItemType pack = new Rewards.AcceptRewardResponse.AcceptRewardResult.ItemType();
                 pack.type = "bundle"; pack.typeId = MurmurHash3.Hash(arenaBundle); pack.count = 1; pack.description = arenaBundle;
                 result.items.Add(pack); return result;
+            }
+            if (bundleKey.StartsWith(OfflineQuestService.ExtensionBundlePrefix, StringComparison.Ordinal))
+            {   // a finished extension quest's reward, kept in the profile until claimed (survives a restart)
+                entries = OfflineQuestService.TakeBundle(d, bundleKey);
+                if (entries == null) { Debug.LogWarning("OFFLINE REWARDS: extension quest reward " + bundleKey + " was already claimed or is unknown"); return result; }
+                return ApplyEntries(d, entries, result);
             }
             if (!Bundles.TryGetValue(bundleKey, out entries) && (entries = EverlastingHost.Bundle(bundleKey)) == null)
             {

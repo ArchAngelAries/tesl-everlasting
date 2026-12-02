@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace OfflineEngine
 {
-    [BepInPlugin("local.tesl.offline", "TESL: Everlasting", "1.0.6")]   // The Elder Scrolls: Legends - Everlasting (the GUID stays)
+    [BepInPlugin("local.tesl.offline", "TESL: Everlasting", "1.0.7")]   // The Elder Scrolls: Legends - Everlasting (the GUID stays)
     [BepInDependency("TeslRebornPlugin", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class OfflineBootstrapPlugin : BaseUnityPlugin
     {
@@ -372,7 +372,7 @@ namespace OfflineEngine
             GUI.depth = -10000;
             GUI.Box(new Rect(16, 16, 650, 138), "TESL Offline Engine — development build");
             GUI.Label(new Rect(32, 48, 620, 60), status);
-            GUI.Label(new Rect(32, 100, 470, 40), ready ? "Data audit saved in .analysis/offline-engine/exports" : "Loading installed files; online authentication is inactive.");
+            GUI.Label(new Rect(32, 100, 470, 40), ready ? "Data audit saved in the engine checkout's exports folder" : "Loading installed files; online authentication is inactive.");
             if (GUI.Button(new Rect(550, 112, 100, 28), "Close game")) Application.Quit();
         }
     }

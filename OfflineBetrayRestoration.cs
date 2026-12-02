@@ -113,6 +113,12 @@ namespace OfflineEngine
             GameZoneOperationResult move = ServerCardCatalog.MoveCard(gs, new GameZoneId(player.NetId, p.Action.CurrentGameZoneType), new GameZoneId(player.NetId, GameZoneType.Betray),
                 p.Action.InstanceId, 0, CardInsertionType.Bottom, ServerCardCatalog.MoveOperationType.Untyped);
             if (move != GameZoneOperationResult.Succeeded) throw new InvalidOperationException("Offline Betray move to the Betray zone failed: " + move);
+            // ENG-25: the native move sends no history. The client shows the replay only through a MOVE_CARDS into the Betray zone
+            // (SequenceMoveCards -> SequenceDrawCard.InitBetrayDrawFx takes it out of the discard pile and into the Betray lane),
+            // and a BetrayPlay is played by dragging that card; without it nothing could be played and the turn locked.
+            HistoryItem shown = new HistoryItem { Type = HistoryType.ActionMoveCards, ActorCardNetUid = p.Action.NetUid.Id, AssetHash = -1 };
+            shown.AffectedCardsArray.Add(p.Action.HistoryCreate_FullStateCard(s.CardCatalog));
+            s.HistoryLog.AddInstant(shown);
             ActiveQuestUtilities.ExecuteCardQuestEvent(QuestGoalType.BetrayCount, gs, p.Action, sacrifice, 1);
             p.Replay = true;
             t.CurrentCommandItem = null;

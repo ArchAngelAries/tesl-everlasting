@@ -164,6 +164,9 @@ namespace OfflineEngine
         private static TriggeredEffect CreateTrigger(Entry e, int token)
         {
             TriggeredEffect trigger = new TriggeredEffect { TriggerType = e.Trigger, ClientTargetingType = PlayTargetingType.NoTarget, EffectGroup = new EffectGroup() };
+            // ENG-41: the original data queues these Last Gasps. Run at once, inside a full-lane replacement, the token took the place
+            // of the creature being played and the play failed.
+            if (e.Trigger == LastGasp) trigger.SortOrder = TriggerSortOrder.NonDestroyMove_Play_CreateAndPlay_Creature;
             trigger.EffectGroup.Effects.Add(Body(e, token));
             return trigger;
         }
@@ -172,7 +175,8 @@ namespace OfflineEngine
             Effect effect = new Effect();
             switch (e.Place)
             {
-                case Place.SameLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.SameLane, Lhs = CardRole.Self, InsertionType = CardInsertionType.Bottom }, false)); break;
+                case Place.SameLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.SameLane, Lhs = CardRole.Self,
+                    UseOtherLaneIfFull = e.Trigger == LastGasp /* original data, ENG-41 */, InsertionType = CardInsertionType.Bottom }, false)); break;
                 case Place.OtherLane: effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Relative, Comparison = InsertPosition.PositionComparison.OtherLane, Lhs = CardRole.Self, InsertionType = CardInsertionType.Bottom }, false)); break;
                 case Place.EachLane:
                     effect.PlayerActions.Add(Create(token, new InsertPosition { Type = InsertPosition.LaneChoiceType.Constant, Lane = LaneIndexEnum.Left, InsertionType = CardInsertionType.Bottom }, false));

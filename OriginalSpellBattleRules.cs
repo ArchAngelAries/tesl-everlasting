@@ -6,17 +6,18 @@ namespace OfflineEngine
 {
     // Reconstructed absent per-card wrappers from exact installed text, not recovered server graphs.
     // Effects execute in intact original CardActions.Debuff/Ward/Silence/Heal/Buff/GiveKeyword/Fight
-    // and PlayerActions.DamageAvatarOfPlayer. Creature Summon targets use the play-time
-    // ActionPlayInformation route documented in ORIGINAL-TARGETED-SUMMON-RECOVERY-NOTES.md.
+    // and PlayerActions.DamageAvatarOfPlayer. The batch's six targeted-Summon creatures (Loyal Housecarl x2, Skinned Hound,
+    // Ashlander Zealot, Cliff Hunter, Skyborn Dragon) targeted on drop, which the client cannot show (it lifts the card out of
+    // the hand and never places it; Nexus report 2026-11-28): they now run their original Summon graphs (prefer-original.tsv).
     public static class OriginalSpellBattleRules
     {
-        public enum Kind { DebuffSpell, WardSpell, SilenceSpell, HealSpell, DrainSpell, BuffGuardSummon, BattleSummon }
+        public enum Kind { DebuffSpell, WardSpell, SilenceSpell, HealSpell, DrainSpell }
         private sealed class Entry
         {
             public int Id, A, B; public Kind Kind; public string Hash;
             public Entry(int id, Kind kind, int a, int b, string hash) { Id = id; Kind = kind; A = a; B = b; Hash = hash; }
         }
-        // DebuffSpell A/B = attack/health change; HealSpell A = health; DrainSpell A = damage, B = health; BuffGuardSummon A/B = +attack/+health.
+        // DebuffSpell A/B = attack/health change; HealSpell A = health; DrainSpell A = damage, B = health.
         private static readonly Entry[] entries = new Entry[] {
             new Entry(627783150, Kind.DebuffSpell, -1, -1, "ED123510BA7309901A4A13AD1A038C3564977D60F7CD56F68A9E5D245A5304A5"), // Curse
             new Entry(-632269135, Kind.DebuffSpell, -2, -2, "9F2350242CA3CE3D9B673A59F767EC542102816B8599CFADA3137F47D45EC80B"), // Malefic Wreath
@@ -29,12 +30,6 @@ namespace OfflineEngine
             new Entry(-30507580, Kind.HealSpell, 5, 0, "43460CAE47360E36955120D611F401C69FCB24D7EF40E72D84F2A2527E2B9D1C"), // Healing Potion (Prophecy)
             new Entry(-1879015996, Kind.DrainSpell, 5, 5, "4D712CA6A04D4E2C095A9DB8B9ED8BB4EC978BD1E3A431F5D501E20F55AC29F6"), // Drain Life
             new Entry(1468435563, Kind.DrainSpell, 3, 3, "A880C3BA304BF94308DF8C9AB9CA477F6B0DD5C3DB0768251300A791942407AD"), // Thievery
-            new Entry(207833797, Kind.BuffGuardSummon, 2, 2, "BEA8979A73E5589C8731E8BD558B1DAB0F550F86C5602B4B4EEBB94285B9483E"), // Loyal Housecarl (Prophecy)
-            new Entry(-1769639680, Kind.BuffGuardSummon, 2, 2, "C5347F7559E2E526042D7555113A1C7F0905277F7F2D527D1C6B070AB6142770"), // Loyal Housecarl (Prophecy)
-            new Entry(-1800065169, Kind.BuffGuardSummon, 0, 2, "4ED622C10516095CC900B5480151E3D9DFC5ECE33728A11C0C811EA273CA61D6"), // Skinned Hound
-            new Entry(-1314585700, Kind.BattleSummon, 0, 0, "28713E337CAC108B8599F0EBDDAA9571239E45CF2CB695F4E0E71C0EFA945CE1"), // Ashlander Zealot
-            new Entry(-117580191, Kind.BattleSummon, 0, 0, "C1A9E177086006E86B34845901AAD370BEA66394A89CD51045BCD54ADB86EA62"), // Cliff Hunter (Prophecy)
-            new Entry(824194903, Kind.BattleSummon, 0, 0, "2CC84C747C7821D32BFDD8D65B306083405D675CCCFF41C9DBB91F861DC0131B"), // Skyborn Dragon
         };
         private static readonly Dictionary<Card, PlayCardAbility> owned = new Dictionary<Card, PlayCardAbility>();
 
@@ -125,17 +120,6 @@ namespace OfflineEngine
                     Effect first = new Effect(); first.PlayerActions.Add(damage); group.Effects.Add(first);
                     group.Effects.Add(Single(OwnAvatarHeal(e.B)));
                     ability.PlayTargetingType = PlayTargetingType.NoTarget; break;
-                case Kind.BuffGuardSummon:
-                    Effect buff = new Effect();
-                    buff.CardActions.Add(Target(new CardActions.Buff { Enchantment = Stats(e.A, e.B) }));
-                    buff.CardActions.Add(Target(new CardActions.GiveKeyword { KeywordAttrib = AttributeType.Taunt, RandomKeyword = false }));
-                    group.Effects.Add(buff);
-                    Targeted(ability, PlayTargetingType.OptionalTarget, false); break;
-                case Kind.BattleSummon:
-                    CardActions.Fight fight = new CardActions.Fight();
-                    fight.InciterSelectors.Add(new CardConditionals.CardRoleType { Check = CardConditionals.CardRoleType.Requirement.Is, Role = CardRole.Self });
-                    group.Effects.Add(Single(Target(fight)));
-                    Targeted(ability, PlayTargetingType.OptionalTarget, true); break;
             }
             return ability;
         }

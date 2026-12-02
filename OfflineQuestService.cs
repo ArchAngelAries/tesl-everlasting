@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using FullSerializer;
 using SPTESL;
 using SparkleServices;
 using UnityEngine;
@@ -43,6 +45,7 @@ namespace OfflineEngine
                 ok.Add(quest); ids[quest.ResourceId.Id] = quest;
             }
             offerable = ok; byId = ids;
+            mainThreadId = Thread.CurrentThread.ManagedThreadId;
             File.WriteAllText(reportPath, report.ToString());
             Debug.Log("OFFLINE QUESTS: " + ok.Count + " daily quests offerable.");
         }
@@ -223,11 +226,8 @@ namespace OfflineEngine
         // ---- service -----------------------------------------------------------------------------
         public static void Register(OfflineLocalServices services, OfflinePlayerState state)
         {
-            services.Register("quests/fetch", delegate {
-                state.Mutate(Rotate);
-                Quests.QuestFetchResponse response = new Quests.QuestFetchResponse();
-                response.resultCode = ResultCode.Ok; response.quests = state.Snapshot().quests; response.choice = new List<Quests.QuestChoiceStruct>();
-                return JsonUtility.ToJson(response); });
+            services.Register("quests/fetch", delegate { return FetchJson(state); });
+            services.Register("quests/select", delegate(string m, string p, string body) { return SelectJson(state, body); });
             services.Register("quests/setSeen", delegate {
                 // Completed quests stay listed until seen, so the client's quest window shows their completion.
                 state.Mutate(delegate(OfflinePlayerStateData d) {
@@ -235,6 +235,7 @@ namespace OfflineEngine
                     d.quests.RemoveAll(delegate(Quests.QuestDescription q) { return q.numRequired > 0 && q.numAchieved >= q.numRequired; }); });
                 return JsonUtility.ToJson(new HTTPUtils.BaseResult { resultCode = ResultCode.Ok }); });
             services.Register("quests/skip", delegate(string m, string p, string body) {
+                if (EverlastingHost.QuestBoard != null) return SkipJson(state, body);
                 Quests.SkipRequest request = JsonUtility.FromJson<Quests.SkipRequest>(body);
                 bool ok = false;
                 if (request != null) state.Mutate(delegate(OfflinePlayerStateData d) {
@@ -265,9 +266,12 @@ namespace OfflineEngine
             d.questDay = today;
         }
 
-        private static Quests.QuestDescription NewQuest(OfflinePlayerStateData d)
+        // listed: also leave out these quests (RerollAll: the ones listed when it started).
+        private static Quests.QuestDescription NewQuest(OfflinePlayerStateData d, List<Quests.QuestDescription> listed = null)
         {
-            List<Quest> pool = offerable.FindAll(delegate(Quest q) { return !d.quests.Exists(delegate(Quests.QuestDescription a) { return a.typeNameHash == q.ResourceId.Id; }); });
+            List<Quest> pool = offerable.FindAll(delegate(Quest q) {
+                Predicate<Quests.QuestDescription> same = delegate(Quests.QuestDescription a) { return a.typeNameHash == q.ResourceId.Id; };
+                return !d.quests.Exists(same) && (listed == null || !listed.Exists(same)); });
             if (pool.Count == 0) return null;
             Quest quest = pool[random.Next(pool.Count)];
             string reward = RewardOf(quest.RewardBundle);
@@ -286,8 +290,8 @@ namespace OfflineEngine
             if (human == null) return;
             foreach (Quests.QuestDescription q in d.quests)
             {
-                Quest quest;
-                if (byId.TryGetValue(q.typeNameHash, out quest)) sim.ActiveQuests.Add(new ActiveQuest { Owner = human.NetId, Quest = quest });
+                Quest quest = Lookup(q.typeNameHash);
+                if (quest != null) sim.ActiveQuests.Add(new ActiveQuest { Owner = human.NetId, Quest = quest });
             }
             OfflineTitles.AddActiveQuests(sim, d, human);
         }
@@ -304,17 +308,375 @@ namespace OfflineEngine
                 if (q == null || q.numAchieved >= q.numRequired) continue;
                 q.numAchieved = Math.Min(q.numRequired, q.numAchieved + active.GetValueAddedDuringMatch());
                 if (q.numAchieved < q.numRequired) continue;
-                Rewards.RewardDescription reward = new Rewards.RewardDescription();
-                reward.rewardId = ++d.nextRewardId; reward.source = Rewards.RewardSource.Quest;
-                string key = q.numGold > 0 ? "arena_gold_" + q.numGold : "quest_pack_" + OfflinePackService.RewardBundle(q.cardPackType);
-                reward.rewardPasses = new List<Rewards.RewardPassDescription> { new Rewards.RewardPassDescription {
-                    rewardPassIndex = 0, bundleKey = key, bundleCount = 1, gold = q.numGold, rarity = Rewards.RewardRarity.Common,
-                    rewardContainerType = Rewards.RewardContainer.None } };
-                d.rewards.Add(reward);
-                d.completedQuests.Add(q.typeName + "@" + d.questDay);
-                OfflineTitles.DailyCompleted(d, active.Quest.QuestGiverType);
+                GrantReward(d, q, active.Quest.QuestGiverType);
             }
             OfflineTitles.RecordProgress(sim, d);
+        }
+
+        // A completed daily quest's reward (Quest source, claimed on the next reward screen), times the F10 multiplier.
+        private static void GrantReward(OfflinePlayerStateData d, Quests.QuestDescription q, QuestGiverType giver)
+        {
+            if (IsExtension(q.typeNameHash)) { GrantExtensionReward(d, q, giver); return; }
+            int times = d.RewardMultiplier();
+            Rewards.RewardDescription reward = new Rewards.RewardDescription();
+            reward.rewardId = ++d.nextRewardId; reward.source = Rewards.RewardSource.Quest;
+            reward.rewardPasses = new List<Rewards.RewardPassDescription>();
+            if (q.numGold > 0)
+                reward.rewardPasses.Add(new Rewards.RewardPassDescription { rewardPassIndex = 0, bundleKey = "arena_gold_" + (q.numGold * times), bundleCount = 1,
+                    gold = q.numGold * times, rarity = Rewards.RewardRarity.Common, rewardContainerType = Rewards.RewardContainer.None });
+            else
+                for (int i = 0; i < times; i++)
+                    reward.rewardPasses.Add(new Rewards.RewardPassDescription { rewardPassIndex = i, bundleKey = "quest_pack_" + OfflinePackService.RewardBundle(q.cardPackType),
+                        bundleCount = 1, rarity = Rewards.RewardRarity.Common, rewardContainerType = Rewards.RewardContainer.None });
+            d.rewards.Add(reward);
+            d.completedQuests.Add(q.typeName + "@" + d.questDay);
+            OfflineTitles.DailyCompleted(d, giver);
+        }
+
+        // ---- everlasting.quests@1 (EverlastingHost.EnsureQuest / QuestBoard; such as lore dailies) ----------------
+        public const string ExtensionBundlePrefix = "quest_ext_";
+        public static readonly string[] RequirementKeys = { "cardType", "attribute", "race", "subtype", "keyword", "minCost", "maxCost" };
+        private static readonly Dictionary<int, Quest> extension = new Dictionary<int, Quest>();
+        private static int mainThreadId = -1;
+        // The goal types the native counting really reports (exports/native-quest-goals.tsv; PlayGame from Simulation.EndGame).
+        private static readonly QuestGoalType[] Counted = {
+            QuestGoalType.AttackAndKilledCount, QuestGoalType.AttackCount, QuestGoalType.BeastFormChangeCount, QuestGoalType.BetrayCount,
+            QuestGoalType.ChangeLaneCount, QuestGoalType.ConsumeCount, QuestGoalType.CoverCount, QuestGoalType.DamageValue, QuestGoalType.DestroyCount,
+            QuestGoalType.DrawExtraCard, QuestGoalType.EquipCount, QuestGoalType.ExaltCount, QuestGoalType.ExpertiseCount, QuestGoalType.FreezeCount,
+            QuestGoalType.HealCount, QuestGoalType.HealFromDrainValue, QuestGoalType.HealValue, QuestGoalType.InvadeCount, QuestGoalType.LastGaspCount,
+            QuestGoalType.MaxMagickaBuffCount, QuestGoalType.PilferCount, QuestGoalType.PlayCount, QuestGoalType.PlotCount, QuestGoalType.ProphecySummonCount,
+            QuestGoalType.RallyCount, QuestGoalType.RandomKeywordCount, QuestGoalType.ReduceMagickaCostCount, QuestGoalType.SilenceCount, QuestGoalType.SlayCount,
+            QuestGoalType.SummonCount, QuestGoalType.SummonTriggerCount, QuestGoalType.UnsummonCount, QuestGoalType.WardDamagePreventCount,
+            QuestGoalType.WaxWaneTriggerCount, QuestGoalType.WinGame, QuestGoalType.PlayGame };
+        // Goal types whose card requirements describe the affected card (the event target), as the native dailies do
+        // ("destroy 3 enemy supports"); for the others they describe the acting card ("summon 4 Nord creatures").
+        private static readonly QuestGoalType[] TargetSubject = {
+            QuestGoalType.DestroyCount, QuestGoalType.HealCount, QuestGoalType.FreezeCount, QuestGoalType.SilenceCount, QuestGoalType.UnsummonCount,
+            QuestGoalType.ChangeLaneCount, QuestGoalType.CoverCount, QuestGoalType.RandomKeywordCount, QuestGoalType.WardDamagePreventCount };
+
+        public static string[] CountedGoals() { return Array.ConvertAll(Counted, delegate(QuestGoalType t) { return t.ToString(); }); }
+        public static bool IsExtension(int hash) { lock (extension) return extension.ContainsKey(hash); }
+        // Tests: drop the extension quests they made (configuration and lookup).
+        // Only the ones a test made (by hash), so an installed extension's own quests stay registered.
+        internal static void ForgetExtensionQuests(Predicate<int> made)
+        {
+            lock (extension)
+            {
+                GameConfiguration config = GameManager.Instance == null ? null : GameManager.Instance.Config;
+                if (config != null) config.Quests.RemoveAll(delegate(Quest q) { return q != null && extension.ContainsKey(q.ResourceId.Id) && made(q.ResourceId.Id); });
+                foreach (int hash in new List<int>(extension.Keys)) if (made(hash)) extension.Remove(hash);
+            }
+        }
+        private static Quest Lookup(int hash)
+        {
+            Quest q;
+            if (byId.TryGetValue(hash, out q)) return q;
+            lock (extension) return extension.TryGetValue(hash, out q) ? q : null;
+        }
+
+        public static List<EverlastingHost.NativeQuestInfo> NativeDailies()
+        {
+            List<EverlastingHost.NativeQuestInfo> list = new List<EverlastingHost.NativeQuestInfo>();
+            foreach (Quest q in offerable)
+                list.Add(new EverlastingHost.NativeQuestInfo { TypeHash = q.ResourceId.Id, TypeName = q.ResourceId.UniqueName, Giver = q.QuestGiverType.ToString(),
+                    GoalType = q.Goal.Type.ToString(), GoalValue = q.Goal.Value, Reward = RewardOf(q.RewardBundle) });
+            return list;
+        }
+
+        public static string Ensure(EverlastingHost.QuestDef def)
+        {
+            if (def == null || def.TypeHash == 0 || string.IsNullOrEmpty(def.TypeName)) return "a quest needs TypeHash and TypeName";
+            lock (extension)
+            {
+                Quest have;
+                if (extension.TryGetValue(def.TypeHash, out have))
+                    return have.ResourceId.UniqueName == def.TypeName ? null : "TypeHash " + def.TypeHash + " is already " + have.ResourceId.UniqueName;
+            }
+            if (byId.ContainsKey(def.TypeHash)) return "TypeHash " + def.TypeHash + " is an installed quest";
+            QuestGoal goal;
+            string why = BuildGoal(def, out goal);
+            if (why != null) return why;
+            QuestGiverType giver = QuestGiverType.Neutral;
+            try { if (!string.IsNullOrEmpty(def.Giver)) giver = (QuestGiverType)Enum.Parse(typeof(QuestGiverType), def.Giver, true); }
+            catch (ArgumentException) { return "unknown giver " + def.Giver; }
+            string key = "everlasting.quest." + def.TypeName;
+            Quest quest = new Quest { Production = true, QuestType = QuestType.Daily, QuestGiverType = giver, QuestRank = Math.Max(1, def.Rank),
+                RewardBundle = "everlasting.quests", Goal = goal };
+            quest.ResourceId = new UniqueResourceId { Id = def.TypeHash, UniqueName = def.TypeName, CompletionType = ResourceCompletionType.Complete };
+            quest.Ui.TitleText = new LocalizedStringKey { RawKey = key + ".title" };
+            quest.Ui.GameText = new LocalizedStringKey { RawKey = key + ".gametext" };
+            quest.Ui.Description = new LocalizedStringKey { RawKey = key + ".desc" };
+            quest.Ui.PostCompletion = new LocalizedStringKey { RawKey = key + ".done" };   // a finished quest's text (QuestEntry shows it)
+            string title = def.Title ?? def.TypeName, text = def.GameText ?? "", desc = def.Description ?? "", done = def.PostCompletion ?? desc;
+            // The client reads the configuration and the texts on the main thread: change them there.
+            RunOnMain(delegate {
+                OfflineMods.SetText(key + ".title", title); OfflineMods.SetText(key + ".gametext", text); OfflineMods.SetText(key + ".desc", desc); OfflineMods.SetText(key + ".done", done);
+                GameConfiguration config = GameManager.Instance == null ? null : GameManager.Instance.Config;
+                if (config != null && !config.Quests.Exists(delegate(Quest q) { return q != null && q.ResourceId.Id == def.TypeHash; })) config.Quests.Add(quest);
+            });
+            lock (extension) extension[def.TypeHash] = quest;
+            return null;
+        }
+
+        private static void RunOnMain(Action action)
+        {
+            if (mainThreadId < 0 || Thread.CurrentThread.ManagedThreadId == mainThreadId) { action(); return; }
+            ManualResetEvent done = new ManualResetEvent(false);
+            OfflineGoldStore.OnMainThread(delegate { try { action(); } finally { done.Set(); } });
+            if (!done.WaitOne(5000)) Debug.LogWarning("OFFLINE QUESTS: the main thread did not register an extension quest within 5 s.");
+        }
+
+        private static string BuildGoal(EverlastingHost.QuestDef def, out QuestGoal goal)
+        {
+            goal = null;
+            string typeName = def.GoalType; int value = def.GoalValue;
+            Dictionary<string, fsData> o = null;
+            if (!string.IsNullOrEmpty(def.GoalJson))
+            {
+                fsData g;
+                try { g = fsJsonParser.Parse(def.GoalJson); } catch (Exception e) { return "goal JSON: " + e.Message; }
+                if (g == null || !g.IsDictionary) return "goal JSON is not an object";
+                o = g.AsDictionary;
+                if (o.ContainsKey("type") && o["type"].IsString) typeName = o["type"].AsString;
+                if (o.ContainsKey("value") && o["value"].IsInt64) value = (int)o["value"].AsInt64;
+            }
+            QuestGoalType type;
+            try { type = (QuestGoalType)Enum.Parse(typeof(QuestGoalType), typeName ?? "", false); }
+            catch (ArgumentException) { return "goal " + typeName + " is not a goal type"; }
+            if (Array.IndexOf(Counted, type) < 0) return "goal " + typeName + " is not counted by the engine";
+            if (value < 1) return "goal value must be 1 or more";
+            goal = new QuestGoal { Type = type, Value = value };
+            if (o == null) return null;
+            CardRole role = Array.IndexOf(TargetSubject, type) >= 0 ? CardRole.EventTarget : CardRole.Self;
+            foreach (KeyValuePair<string, fsData> kv in o)
+            {
+                switch (kv.Key)
+                {
+                    case "type": case "value": break;
+                    case "withThreeAttributes": goal.WithThreeAttributes = kv.Value.IsBool && kv.Value.AsBool; break;
+                    case "deckAttributes":
+                        if (!kv.Value.IsList) return "deckAttributes is not a list";
+                        foreach (fsData a in kv.Value.AsList)
+                        {
+                            CardSubtype c;
+                            if (!a.IsString || !TrySubtype(a.AsString, out c)) return "deck attribute " + a + " unknown";
+                            goal.DeckAttributes.Add(c);
+                        }
+                        break;
+                    case "cardRequirements":
+                        if (!kv.Value.IsList) return "cardRequirements is not a list";
+                        foreach (fsData r in kv.Value.AsList)
+                        {
+                            if (!r.IsDictionary) return "a card requirement is not an object";
+                            foreach (KeyValuePair<string, fsData> q in r.AsDictionary)
+                            {
+                                string why = Requirement(goal, role, q.Key, q.Value);
+                                if (why != null) { goal = null; return why; }
+                            }
+                        }
+                        break;
+                    default: goal = null; return "goal key " + kv.Key + " is not supported";
+                }
+            }
+            return null;
+        }
+
+        // One live-content card requirement key (all keys and all requirement objects must hold).
+        private static string Requirement(QuestGoal goal, CardRole role, string key, fsData v)
+        {
+            CardSubtype s;
+            switch (key)
+            {
+                case "cardType":
+                    string t = v.IsString ? v.AsString : "";
+                    s = t == "Creature" ? CardSubtype.Creature : t == "Action" ? CardSubtype.Spell : t == "Item" ? CardSubtype.Item : t == "Support" ? CardSubtype.Support : CardSubtype.None;
+                    if (s == CardSubtype.None) return "card type " + t + " unknown";
+                    goal.CardRequirements.Add(Is(role, s)); return null;
+                case "attribute": case "race": case "subtype":
+                    // the client's subtype names use underscores (Dark_Elf, Wood_Elf, High_Elf)
+                    if (!v.IsString || (!TrySubtype(v.AsString.Replace(' ', '_').Replace('-', '_'), out s) && !TrySubtype(v.AsString.Replace(" ", "").Replace("-", ""), out s)))
+                        return key + " " + v + " unknown";
+                    goal.CardRequirements.Add(Is(role, s)); return null;
+                case "keyword":
+                    AttributeType a;
+                    try { a = Keyword(v.AsString.ToLowerInvariant()); } catch (Exception) { return "keyword " + v + " unknown"; }
+                    goal.CardRequirements.Add(Attr(role, a, CardConditionals.AttributeValue.ComparisonType.GreaterThanOrEqualTo, 1)); return null;
+                case "minCost": case "maxCost":
+                    if (!v.IsInt64) return key + " is not a number";
+                    goal.CardRequirements.Add(Attr(role, AttributeType.ManaCost, key == "minCost" ? CardConditionals.AttributeValue.ComparisonType.GreaterThanOrEqualTo
+                        : CardConditionals.AttributeValue.ComparisonType.LessThanOrEqualTo, (int)v.AsInt64));
+                    return null;
+                default: return "requirement " + key + " is not supported";
+            }
+        }
+
+        // ---- the quest window's calls ----------------------------------------------------------------------------
+        public static string FetchJson(OfflinePlayerState state)
+        {
+            List<Quests.QuestChoiceStruct> choice = new List<Quests.QuestChoiceStruct>();
+            EverlastingHost.QuestBoardProvider board = EverlastingHost.QuestBoard;
+            if (board == null || board.Fetch == null) state.Mutate(Rotate);
+            else
+            {
+                List<EverlastingHost.QuestOffer> offers = null;
+                try { offers = board.Fetch(); } catch (Exception e) { Debug.LogError("OFFLINE QUESTS: quest board " + board.ExtensionId + " Fetch failed: " + e); }
+                List<EverlastingHost.QuestOffer> usable = new List<EverlastingHost.QuestOffer>();
+                if (offers != null) foreach (EverlastingHost.QuestOffer offer in offers) if (Prepare(offer)) usable.Add(offer);
+                state.Mutate(delegate(OfflinePlayerStateData d) { SyncHeld(d, usable); });
+                foreach (EverlastingHost.QuestOffer offer in usable)
+                    if (!offer.Held && !choice.Exists(delegate(Quests.QuestChoiceStruct c) { return c.questTypeHash == offer.TypeHash; }))
+                        choice.Add(new Quests.QuestChoiceStruct { questType = "Daily", questTypeHash = offer.TypeHash, numGold = offer.Gold, numGems = offer.Gems,
+                            numCardPacks = offer.Packs, cardPackType = offer.PackType });
+            }
+            Quests.QuestFetchResponse response = new Quests.QuestFetchResponse();
+            response.resultCode = ResultCode.Ok; response.quests = state.Snapshot().quests; response.choice = choice;
+            return JsonUtility.ToJson(response);
+        }
+
+        public static string SelectJson(OfflinePlayerState state, string body)
+        {
+            EverlastingHost.QuestBoardProvider board = EverlastingHost.QuestBoard;
+            Quests.SelectRequest request = string.IsNullOrEmpty(body) ? null : JsonUtility.FromJson<Quests.SelectRequest>(body);
+            bool ok = false;
+            if (board != null && board.Select != null && request != null)
+            {
+                try { ok = board.Select(request.questTypeHash); } catch (Exception e) { Debug.LogError("OFFLINE QUESTS: quest board Select failed: " + e); }
+                if (ok) FetchJson(state);   // the taken quest joins the held list now
+            }
+            return JsonUtility.ToJson(new HTTPUtils.BaseResult { resultCode = ok ? ResultCode.Ok : ResultCode.ClientHttpErrorBadRequest });
+        }
+
+        public static string SkipJson(OfflinePlayerState state, string body)
+        {
+            EverlastingHost.QuestBoardProvider board = EverlastingHost.QuestBoard;
+            Quests.SkipRequest request = string.IsNullOrEmpty(body) ? null : JsonUtility.FromJson<Quests.SkipRequest>(body);
+            bool ok = false;
+            if (board != null && board.Skip != null && request != null)
+            {
+                EverlastingHost.QuestOffer replacement = null;
+                try { replacement = board.Skip(request.questTypeHash); } catch (Exception e) { Debug.LogError("OFFLINE QUESTS: quest board Skip failed: " + e); }
+                if (replacement != null && Prepare(replacement))
+                    state.Mutate(delegate(OfflinePlayerStateData d) {
+                        int i = d.quests.FindIndex(delegate(Quests.QuestDescription q) { return q.typeNameHash == request.questTypeHash; });
+                        if (i < 0) return;
+                        d.quests[i] = Describe(replacement); ok = true; });
+            }
+            return JsonUtility.ToJson(new HTTPUtils.BaseResult { resultCode = ok ? ResultCode.Ok : ResultCode.ClientHttpErrorBadRequest });
+        }
+
+        // An extension offer gets its quest resource; a native one must be an offerable native daily.
+        private static bool Prepare(EverlastingHost.QuestOffer offer)
+        {
+            if (offer == null) return false;
+            if (offer.Quest != null)
+            {
+                string why = Ensure(offer.Quest);
+                if (why != null) { Debug.LogWarning("OFFLINE QUESTS: extension quest " + offer.Quest.TypeName + " left out: " + why); return false; }
+                offer.TypeHash = offer.Quest.TypeHash;
+                return true;
+            }
+            if (byId.ContainsKey(offer.TypeHash)) return true;
+            Debug.LogWarning("OFFLINE QUESTS: quest board offered " + offer.TypeHash + ", which is no extension quest and no offerable native daily");
+            return false;
+        }
+
+        private static Quests.QuestDescription Describe(EverlastingHost.QuestOffer offer)
+        {
+            Quest quest = Lookup(offer.TypeHash);
+            Quests.QuestDescription desc = new Quests.QuestDescription();
+            desc.typeName = quest.ResourceId.UniqueName; desc.typeNameHash = offer.TypeHash; desc.questType = "Daily";
+            desc.mechanicType = quest.Goal.Type.ToString(); desc.numRequired = quest.Goal.Value; desc.isSkippable = true;
+            if (offer.Quest == null && offer.Gold == 0 && offer.Gems == 0 && offer.Packs == 0)
+            {   // a native daily with no reward given: its own
+                string reward = RewardOf(quest.RewardBundle) ?? "";
+                if (reward.StartsWith("gold:")) desc.numGold = int.Parse(reward.Substring(5));
+                else if (reward.StartsWith("pack:")) { desc.numCardPacks = 1; desc.cardPackType = "cardpack_" + reward.Substring(5); }
+            }
+            else { desc.numGold = offer.Gold; desc.numGems = offer.Gems; desc.numCardPacks = offer.Packs; desc.cardPackType = offer.PackType; }
+            return desc;
+        }
+
+        // The board owns the held list: its held quests are listed (progress kept), extension quests it no longer holds leave,
+        // finished ones stay until seen, and native quests from before the board stay until finished.
+        private static void SyncHeld(OfflinePlayerStateData d, List<EverlastingHost.QuestOffer> offers)
+        {
+            List<int> held = new List<int>();
+            foreach (EverlastingHost.QuestOffer o in offers) if (o.Held) held.Add(o.TypeHash);
+            d.quests.RemoveAll(delegate(Quests.QuestDescription q) {
+                bool finished = q.numRequired > 0 && q.numAchieved >= q.numRequired;
+                return !finished && !held.Contains(q.typeNameHash) && IsExtension(q.typeNameHash); });
+            foreach (EverlastingHost.QuestOffer o in offers)
+                if (o.Held && !d.quests.Exists(delegate(Quests.QuestDescription q) { return q.typeNameHash == o.TypeHash; })) d.quests.Add(Describe(o));
+        }
+
+        // A finished extension quest pays what its board returns, through the Quest reward window (times the F10 multiplier).
+        private static void GrantExtensionReward(OfflinePlayerStateData d, Quests.QuestDescription q, QuestGiverType giver)
+        {
+            EverlastingHost.QuestBoardProvider board = EverlastingHost.QuestBoard;
+            string[] entries = null;
+            if (board != null && board.Completed != null)
+                try { entries = board.Completed(q.typeNameHash); } catch (Exception e) { Debug.LogError("OFFLINE QUESTS: quest board Completed failed: " + e); }
+            if (entries != null && entries.Length > 0)
+            {
+                List<string> all = new List<string>();
+                for (int i = 0, times = d.RewardMultiplier(); i < times; i++) all.AddRange(entries);
+                string key = ExtensionBundlePrefix + q.typeNameHash + "_" + (d.nextRewardId + 1);
+                d.questBundles.Add(key + "\t" + string.Join("|", all.ToArray()));
+                EverlastingHost.QueueReward(d, key, Rewards.RewardSource.Quest);
+            }
+            else Debug.LogWarning("OFFLINE QUESTS: extension quest " + q.typeName + " finished with no reward from its board");
+            d.completedQuests.Add(q.typeName + "@" + DateTime.UtcNow.ToString("yyyy-MM-dd"));
+            OfflineTitles.DailyCompleted(d, giver);
+        }
+
+        // The stored entries of an extension quest reward (removed: a reward is claimed once).
+        public static string[] TakeBundle(OfflinePlayerStateData d, string key)
+        {
+            int i = d.questBundles.FindIndex(delegate(string b) { return b.StartsWith(key + "\t", StringComparison.Ordinal); });
+            if (i < 0) return null;
+            string entries = d.questBundles[i].Substring(key.Length + 1);
+            d.questBundles.RemoveAt(i);
+            return entries.Length == 0 ? new string[0] : entries.Split('|');
+        }
+
+        // ---- F10 cheats (offline only) ----
+        // Finish every unfinished daily quest now; each gives its reward. Returns how many.
+        public static int CompleteAll(OfflinePlayerStateData d)
+        {
+            int done = 0;
+            foreach (Quests.QuestDescription q in d.quests)
+            {
+                if (q.numRequired <= 0 || q.numAchieved >= q.numRequired) continue;
+                q.numAchieved = q.numRequired;
+                Quest quest = Lookup(q.typeNameHash);
+                GrantReward(d, q, quest != null ? quest.QuestGiverType : default(QuestGiverType));
+                done++;
+            }
+            return done;
+        }
+
+        // Replace every unfinished daily quest with one that was not listed before. A quest stays when no other is left. Returns how many.
+        public static int RerollAll(OfflinePlayerStateData d)
+        {
+            int changed = 0;
+            List<Quests.QuestDescription> before = new List<Quests.QuestDescription>(d.quests); // a quest removed from one slot must not return in another
+            for (int i = 0; i < d.quests.Count; i++)
+            {
+                if (d.quests[i].numRequired > 0 && d.quests[i].numAchieved >= d.quests[i].numRequired) continue;
+                Quests.QuestDescription replacement = NewQuest(d, before);
+                if (replacement == null) continue;
+                d.quests[i] = replacement; changed++;
+            }
+            return changed;
+        }
+
+        // A new daily quest now, if a slot is free (the quest window holds MaxActive). Returns false when full.
+        public static bool AddOne(OfflinePlayerStateData d)
+        {
+            if (d.quests.Count >= MaxActive || offerable.Count == 0) return false;
+            Quests.QuestDescription quest = NewQuest(d);
+            if (quest == null) return false;
+            d.quests.Add(quest); return true;
         }
     }
 }

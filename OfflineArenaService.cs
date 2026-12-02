@@ -84,7 +84,8 @@ namespace OfflineEngine
                     state.Mutate(delegate(OfflinePlayerStateData d) {
                         Arena.ArenaClientInstance current = Run(d, request.arenaType);
                         if (current != null && !current.isCompleted) return;
-                        if (request.currencyType == "tickets") { if (d.tickets < CostTickets) return; d.tickets -= CostTickets; }
+                        if (d.freeArena) { }   // F10 free arena entry (offline cheat)
+                        else if (request.currencyType == "tickets") { if (d.tickets < CostTickets) return; d.tickets -= CostTickets; }
                         else { if (d.gold < CostGold) return; d.gold -= CostGold; }
                         Arena.ArenaClientInstance fresh = NewRun(request.arenaType);
                         if (request.arenaType == Versus) d.versusArena = fresh; else d.arena = fresh;
@@ -125,6 +126,18 @@ namespace OfflineEngine
 
         // JsonUtility cannot store null for a serializable class: an absent run reloads as an empty instance.
         private static Arena.ArenaClientInstance Run(OfflinePlayerStateData d) { return Run(d, Solo); }
+
+        // F10 cheat: a new set of three cards for each draft waiting on a pick (Solo and Versus). Returns how many drafts.
+        public static int RerollPicks(OfflinePlayerStateData d)
+        {
+            int changed = 0;
+            foreach (Arena.ArenaClientInstance run in new Arena.ArenaClientInstance[] { d.arena, d.versusArena })
+            {
+                if (run == null || run.isCompleted || run.phase != Arena.ArenaPhase.CardSelection) continue;
+                run.cardSelectionTypeHashes = Offer(run); changed++;
+            }
+            return changed;
+        }
 
         private static Arena.ArenaClientInstance Run(OfflinePlayerStateData d, string type)
         {

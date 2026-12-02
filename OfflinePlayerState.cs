@@ -31,6 +31,9 @@ namespace OfflineEngine
         // Master event rewards are independent of the legacy Normal event markers.
         public List<int> grantedMasterEvents = new List<int>();
         public List<string> grantedChoices = new List<string>();
+        // Story choices that were filled in for an older save, not made by the player ("<event id>" or "<event id>:master";
+        // OfflineCampaignService.FillBlockedChoices). A choice that is not listed here was made, or saved by an older version.
+        public List<string> filledStoryChoices = new List<string>();
         // Card collection as parallel lists (card id, regular copies).
         public List<int> cardIds = new List<int>();
         public List<int> cardCounts = new List<int>();
@@ -46,6 +49,8 @@ namespace OfflineEngine
         public List<SparkleServices.Quests.QuestDescription> quests = new List<SparkleServices.Quests.QuestDescription>();
         public string questDay = "", questSkipDay = "";
         public List<string> completedQuests = new List<string>();
+        // Rewards of finished extension quests (everlasting.quests@1) until claimed: <bundle key>, a tab, then its entries joined by |.
+        public List<string> questBundles = new List<string>();
         // Owned cosmetics (GenericInventory item keys); cardback_default is always available.
         public List<string> ownedTitles = new List<string>(), ownedCardBacks = new List<string>();
         // Title achievement progress (lifetime counters, guild quest counts) and earned titles awaiting acceptance.
@@ -64,6 +69,11 @@ namespace OfflineEngine
         // FreeDeckCopies owned with no copy limit). Offline decks live in this local profile only, never online.
         public bool freeDeckBuilding;
         public bool assistUsed;   // an F10 cheat was used on this profile (EverlastingHost.AssistEverUsed)
+        // Offline cheats (owner 2026-11-27): XP and daily quest rewards x N (1 = as in the original game), and arena runs
+        // without an entry fee. Offline profile only.
+        public int rewardMultiplier = 1;
+        public bool freeArena;
+        public int RewardMultiplier() { return rewardMultiplier < 1 ? 1 : Math.Min(rewardMultiplier, 100); }
         // Ranked ladder (OfflineRankedService): client ProfileRating/SeasonRollOverStruct wire objects.
         public List<SparkleServices.Profile.ProfileRating> ratings = new List<SparkleServices.Profile.ProfileRating>();
         public List<SparkleServices.Profile.ProfileRating> maxRatings = new List<SparkleServices.Profile.ProfileRating>();
@@ -127,6 +137,7 @@ namespace OfflineEngine
             if (data.grantedEvents == null) data.grantedEvents = new List<int>();
             if (data.grantedMasterEvents == null) data.grantedMasterEvents = new List<int>();
             if (data.grantedChoices == null) data.grantedChoices = new List<string>();
+            if (data.filledStoryChoices == null) data.filledStoryChoices = new List<string>();
             if (data.pendingGrants == null) data.pendingGrants = new List<string>();
             if (data.ownedTitles == null) data.ownedTitles = new List<string>();
             if (data.ownedCardBacks == null) data.ownedCardBacks = new List<string>();
@@ -190,6 +201,45 @@ namespace OfflineEngine
                 else File.Move(temp, path);
                 data = next;
             }
+        }
+
+        // Copies the saved file to a new file beside it ("<profile>.<label>-1", "-2"...) and checks the copy, then makes the
+        // change, with no other change in between. Throws, with nothing changed, when any step fails. An earlier backup is
+        // never overwritten; one with the same bytes is used as it is (a failed save does not add a copy each time).
+        // Returns the backup's path.
+        public string BackUpAndMutate(string label, Action<OfflinePlayerStateData> change)
+        {
+            lock (gate)
+            {
+                byte[] saved = File.ReadAllBytes(path);
+                string hash = Hash(saved), backup = null;
+                for (int n = 1; backup == null; n++)
+                {
+                    string candidate = path + "." + label + "-" + n;
+                    if (Directory.Exists(candidate)) continue;
+                    if (!File.Exists(candidate))
+                    {
+                        FileStream copy = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None);   // fails if it exists
+                        try
+                        {
+                            using (copy) { copy.Write(saved, 0, saved.Length); copy.Flush(); }
+                            if (Hash(File.ReadAllBytes(candidate)) != hash) throw new IOException("The profile backup differs from the profile: " + candidate);
+                        }
+                        catch { try { File.Delete(candidate); } catch (Exception) { } throw; }   // only the copy made just now
+                        backup = candidate;
+                    }
+                    else if (Hash(File.ReadAllBytes(candidate)) == hash) backup = candidate;
+                }
+                if (Hash(File.ReadAllBytes(path)) != hash) throw new IOException("The profile changed while it was backed up: " + path);
+                Mutate(change);
+                return backup;
+            }
+        }
+
+        private static string Hash(byte[] bytes)
+        {
+            using (System.Security.Cryptography.SHA256Managed sha = new System.Security.Cryptography.SHA256Managed())
+                return BitConverter.ToString(sha.ComputeHash(bytes));
         }
 
         private static OfflinePlayerStateData Copy(OfflinePlayerStateData value)

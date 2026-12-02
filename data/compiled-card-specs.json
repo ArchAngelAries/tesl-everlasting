@@ -1,0 +1,460 @@
+[
+{
+  "id": -2028696251,
+  "name": "Gladiator Arena",
+  "definition": "Support",
+  "completion": "Complete",
+  "raw": "At the start of each player's turn, deal 2 damage to that player.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "At the start of each player's turn, deal 2 damage to that player.",
+  "abilities": [
+   {
+    "effects": [
+     {
+      "action": "damage",
+      "amount": 2,
+      "target": {
+       "kind": "player",
+       "who": "inciter"
+      }
+     }
+    ],
+    "source": "At the start of each player's turn, deal 2 damage to that player.",
+    "trigger": [
+     "StartOfEachTurn"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "Damages the player whose turn is starting. | review: Terra: installed text and event player"
+ },
+{
+  "id": 1329094148,
+  "name": "Grim Champion",
+  "definition": "Creature",
+  "completion": "Complete",
+  "raw": "When a creature in this lane dies, Grim Champion gains +1/+1.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "When a creature in this lane dies, Grim Champion gains +1/+1.",
+  "abilities": [
+   {
+    "effects": [
+     {
+      "action": "stats",
+      "attack": 1,
+      "health": 1,
+      "target": {
+       "kind": "self"
+      }
+     }
+    ],
+    "event": {
+     "lane": "this",
+     "other": true,
+     "side": "any"
+    },
+    "source": "When a creature in this lane dies, Grim Champion gains +1/+1.",
+    "trigger": [
+     "CreatureDies"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "Event any side, this lane, excluding itself. | review: Claude Opus 5.5 reviewed 2026-10-15 (iteration 4 chunk 4, Godot hints)"
+ },
+{
+  "id": -433251899,
+  "name": "Morthal Executioner",
+  "definition": "Creature",
+  "completion": "Complete",
+  "raw": "When an enemy rune is destroyed, Morthal Executioner gains +2/+0.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "When an enemy rune is destroyed, Morthal Executioner gains +2/+0.",
+  "abilities": [
+   {
+    "effects": [
+     {
+      "action": "stats",
+      "attack": 2,
+      "health": 0,
+      "target": {
+       "kind": "self"
+      }
+     }
+    ],
+    "event": {
+     "side": "enemy"
+    },
+    "source": "When an enemy rune is destroyed, Morthal Executioner gains +2/+0.",
+    "trigger": [
+     "RuneDestroyed"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "Enemy rune destroyed gives +2/+0. | review: Claude Opus 5.5 reviewed 2026-10-15 (iteration 4 chunk 3, Godot hints)"
+ },
+{
+  "id": -1476116893,
+  "name": "Snake Tooth Necklace",
+  "definition": "Item",
+  "completion": "Complete",
+  "raw": "[+[var:103490,1]/+[var:103500,1]]\\n<b><color=E9E0CD>Summon:</color></b> Give the wielder <b><color=E9E0CD>Drain</color></b> this turn.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "[+1/+1] Summon: Give the wielder Drain this turn.",
+  "abilities": [
+   {
+    "effects": [],
+    "source": "[+1/+1]",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [
+     {
+      "action": "keyword",
+      "keyword": "Drain",
+      "target": {
+       "kind": "self"
+      },
+      "temporary": true
+     }
+    ],
+    "source": "Summon: Give the wielder Drain this turn.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "2026-10-15 Astra item review; installed text and native SetItemTarget / TriggerDirectEffectEventFromCard examined. Grant Drain to wielder through end of turn, independently of item base stats. | review: Astra reviewed installed text and emitter/native routing; real lifecycle coverage added"
+ },
+{
+  "id": 1655938757,
+  "name": "Yew Shield",
+  "definition": "Item",
+  "completion": "Complete",
+  "raw": "[if:103490>0, +[var:103490,0]/+[var:103500,0]<br>]<b><color=E9E0CD>Summon:</color></b> +1/+1 for each enemy creature in this lane.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "[if:103490>0, +[var:103490,0]/+[var:103500,0] ]Summon: +1/+1 for each enemy creature in this lane.",
+  "abilities": [
+   {
+    "effects": [],
+    "source": "[if:103490>0, +[var:103490,0]/+[var:103500,0] ]",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [],
+    "source": "Guard (installed Taunt attribute).",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [
+     {
+      "action": "stats",
+      "attack": 1,
+      "health": 1,
+      "per": {
+       "kind": "card",
+       "lane": "this",
+       "pick": "all",
+       "side": "enemy"
+      },
+      "target": {
+       "kind": "self"
+      }
+     }
+    ],
+    "source": "Summon: +1/+1 for each enemy creature in this lane.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "2026-10-15 Astra item review; installed text and native SetItemTarget / TriggerDirectEffectEventFromCard examined. Count enemy creatures in the wielder lane after equip; add that many power and health to wielder. Native item stats and keywords retained. | review: Astra reviewed installed text and emitter/native routing; real lifecycle coverage added"
+ },
+{
+  "id": -876842357,
+  "name": "Staff of Ice",
+  "definition": "Item",
+  "completion": "Complete",
+  "raw": "[+[var:103490,1]/+[var:103500,1]]<br> <b><color=E9E0CD>Summon:</color></b> The wielder deals 2 damage.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "[+1/+1] Summon: The wielder deals 2 damage.",
+  "abilities": [
+   {
+    "effects": [],
+    "source": "[+1/+1]",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [],
+    "source": "Prophecy (installed Prophecy attribute).",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [],
+    "source": "Mobilize (installed Mobilize attribute).",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [
+     {
+      "action": "damage",
+      "amount": 2,
+      "target": {
+       "avatar": true,
+       "kind": "card",
+       "pick": "choose",
+       "side": "any"
+      }
+     }
+    ],
+    "source": "Summon: The wielder deals 2 damage.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "2026-10-15 Astra item review; installed text and native SetItemTarget / TriggerDirectEffectEventFromCard examined. Unqualified deals damage allows any creature or avatar; native card damage uses wielder as damage source. A queued post-equip decision is required. | review: Astra reviewed installed text and emitter/native routing; real lifecycle coverage added"
+ },
+{
+  "id": -1346805516,
+  "name": "Waiting Generator",
+  "definition": "Creature",
+  "completion": "Complete",
+  "raw": "When an enemy creature in this lane dies on your turn, gain +1 max magicka.",
+  "source": "AI",
+  "status": "compiled",
+  "text": "When an enemy creature in this lane dies on your turn, gain +1 max magicka.",
+  "abilities": [
+   {
+    "effects": [
+     {
+      "action": "maxMagicka",
+      "amount": 1,
+      "condition": {
+       "type": "turn",
+       "who": "self"
+      },
+      "target": {
+       "kind": "player",
+       "who": "self"
+      }
+     }
+    ],
+    "event": {
+     "lane": "this",
+     "side": "enemy"
+    },
+    "source": "When an enemy creature in this lane dies on your turn, gain +1 max magicka.",
+    "trigger": [
+     "CreatureDies"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": ""
+ },
+{
+  "id": 2107660239,
+  "name": "Quicksilver Crossbow",
+  "definition": "Item",
+  "completion": "Complete",
+  "raw": "[+[var:103490,1]/+[var:103500,1]] <b><color=E9E0CD>Summon:</color></b> The wielder deals 1 damage.",
+  "source": "Promotional",
+  "status": "compiled",
+  "text": "[+1/+1] Summon: The wielder deals 1 damage.",
+  "abilities": [
+   {
+    "effects": [],
+    "source": "[+1/+1]",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [
+     {
+      "action": "damage",
+      "amount": 1,
+      "target": {
+       "avatar": true,
+       "kind": "card",
+       "pick": "choose",
+       "side": "any"
+      }
+     }
+    ],
+    "source": "Summon: The wielder deals 1 damage.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "2026-10-15 Astra item review; installed text and native SetItemTarget / TriggerDirectEffectEventFromCard examined. Unqualified deals damage allows any creature or avatar; native card damage uses wielder as damage source. A queued post-equip decision is required. | review: Astra reviewed installed text and emitter/native routing; real lifecycle coverage added"
+ },
+{
+  "id": -1798266156,
+  "name": "Skeletal Mage",
+  "definition": "Creature",
+  "completion": "Placeholder",
+  "raw": "<b><color=#E9E0CD>Summon: Consume</color></b> a creature. Deal damage equal to its power to a creature.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "Summon: Consume a creature. Deal damage equal to its power to a creature.",
+  "abilities": [
+   {
+    "consume": true,
+    "effects": [
+     {
+      "action": "damage",
+      "target": {
+       "kind": "card",
+       "pick": "choose",
+       "side": "any"
+      },
+      "valueFrom": "consumedPower"
+     }
+    ],
+    "source": "Summon: Consume a creature. Deal damage equal to its power to a creature.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "Reconstruction: snapshot actual selected creature Attack/MaxHealth before native Consume; native TriggerValue carries immutable per-resolution amount. Mage requests independent target afterward. Installed text authoritative, reference hints corroborate health excludes damage; no source copied. | review: Astra reviewed native attribute snapshot rewards"
+ },
+{
+  "id": 1664227168,
+  "name": "Bone Armor",
+  "definition": "Item",
+  "completion": "Placeholder",
+  "raw": "[if:103490>0, +[var:103490,0]/+[var:103500,0]<br>]<b><color=#E9E0CD>Summon:</color></b> The wielder <b><color=#E9E0CD>Consumes</color></b> a creature and gains its health.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "[if:103490>0, +[var:103490,0]/+[var:103500,0] ]Summon: The wielder Consumes a creature and gains its health.",
+  "abilities": [
+   {
+    "consume": true,
+    "effects": [
+     {
+      "action": "stats",
+      "attack": 0,
+      "health": 1,
+      "target": {
+       "kind": "self"
+      },
+      "valueFrom": "consumedHealth"
+     }
+    ],
+    "source": "Summon: The wielder Consumes a creature and gains its health.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "Installed text reconstructed through existing native item-to-wielder trigger routing. Consume selects an own cemetery creature; snapshot MaxHealth before native Consume, then native StackingBuff adds that health to the wielder. Printed item stats remain installed metadata. Decline/empty grants no reward. No external implementation copied. | review: Astra native item wielder review"
+ },
+{
+  "id": -1179285674,
+  "name": "Illicit Butcher",
+  "definition": "Creature",
+  "completion": "Placeholder",
+  "raw": "<b><color=#E9E0CD>Summon: Consume</color></b> a creature to <b><color=#E9E0CD>Shackle</color></b> an enemy creature.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "Summon: Consume a creature to Shackle an enemy creature.",
+  "abilities": [
+   {
+    "consume": true,
+    "effects": [
+     {
+      "action": "shackle",
+      "target": {
+       "kind": "card",
+       "pick": "choose",
+       "side": "enemy"
+      }
+     }
+    ],
+    "source": "Summon: Consume a creature to Shackle an enemy creature.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "Reconstruction using native Consume then queued native RequiredTarget reward. Installed text authoritative; fan match_timing corroborates selection order. No reference code copied. | review: Astra reviewed consume-then-target native queue reconstruction"
+ },
+{
+  "id": -1450677719,
+  "name": "Dragonplate Armor",
+  "definition": "Item",
+  "completion": "Complete",
+  "raw": "[+[var:103490,2]/+[var:103500,2]]<br><b><color=E9E0CD>Summon:</color></b> +2/+2 if you have a Dragon in your discard pile.",
+  "source": "Normal",
+  "status": "compiled",
+  "text": "[+2/+2] Summon: +2/+2 if you have a Dragon in your discard pile.",
+  "abilities": [
+   {
+    "effects": [],
+    "source": "[+2/+2]",
+    "trigger": [
+     "Native"
+    ]
+   },
+   {
+    "effects": [
+     {
+      "action": "stats",
+      "attack": 2,
+      "condition": {
+       "min": 1,
+       "target": {
+        "kind": "card",
+        "pick": "all",
+        "side": "friendly",
+        "tribe": "Dragon",
+        "zone": "discard"
+       },
+       "type": "count"
+      },
+      "health": 2,
+      "target": {
+       "kind": "self"
+      }
+     }
+    ],
+    "source": "Summon: +2/+2 if you have a Dragon in your discard pile.",
+    "trigger": [
+     "Summon"
+    ]
+   }
+  ],
+  "unparsed": [],
+  "manual": "2026-10-15 Astra item review; installed text and native SetItemTarget / TriggerDirectEffectEventFromCard examined. Check owner discard for any Dragon, granting +2/+2 to wielder when present; base +2/+2 retained separately. | review: Astra reviewed installed text and emitter/native routing; real lifecycle coverage added"
+ }
+]

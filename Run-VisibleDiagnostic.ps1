@@ -2,7 +2,7 @@ param([int]$Seconds = 90, [string]$Seed = 'native-xp-player-state', [string]$Men
 $ErrorActionPreference = 'Stop'
 # Visible native diagnostic (owner-approved runs only): like Run-NativeDiagnostic but rendered in a normal window, so frame
 # rate and visuals are real. Uses a seeded test profile, never the player's; stops the game after $Seconds.
-$gameRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+. (Join-Path $PSScriptRoot 'Paths.ps1'); $gameRoot = Get-TeslGameRoot
 $exe = Join-Path $gameRoot 'The Elder Scrolls Legends.exe'
 if (Get-Process -Name 'The Elder Scrolls Legends' -ErrorAction SilentlyContinue) { throw 'Close the existing game before running a visible diagnostic.' }
 $build = Join-Path $PSScriptRoot 'build'

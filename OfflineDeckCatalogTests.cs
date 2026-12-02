@@ -11,6 +11,25 @@ namespace OfflineEngine
         { Run(config, test, null); }
         public static void Run(GameConfiguration config, Action<string, Action> test, string directory)
         {
+            // GitHub issue #3: Profile > Collection showed 0% for every set.
+            test("profile-collection-stats-count-each-set-and-rarity", delegate {
+                OfflineCollectionStats.Publish(config);
+                Require(OfflineCollectionStats.Count > 1000, "Too few collectible cards: " + OfflineCollectionStats.Count);
+                Card owned = null;
+                foreach (CardSet set in config.CardCollection) if (set.Name == "0_Core") foreach (Card c in set.Cards)
+                    if (owned == null && c != null && c.Production && !string.IsNullOrEmpty(c.ExportCode) && c.Rarity == CardRarity.Common && c.Definition != "Avatar") owned = c;
+                Require(owned != null, "No Core common card found.");
+                OfflinePlayerStateData d = new OfflinePlayerStateData();
+                List<SparkleServices.Profile.CollectionStat> before = OfflineCollectionStats.Build(d);
+                d.cardIds.Add(owned.ResourceId.Id); d.cardCounts.Add(0); d.cardPremiumCounts.Add(1); // premium only still counts
+                List<SparkleServices.Profile.CollectionStat> after = OfflineCollectionStats.Build(d);
+                SparkleServices.Profile.CollectionStat core = after.Find(delegate(SparkleServices.Profile.CollectionStat s) { return s.collectionTypeName == "0_Core" && s.rarity == "Common"; });
+                Require(core != null && core.numTypes > 100 && core.numTypesOwned == 1, "Core common: " + (core == null ? "missing" : core.numTypesOwned + "/" + core.numTypes));
+                foreach (string name in PlayerProfileCollectionWin._collectionTypenames)
+                    foreach (string rarity in new string[] { "Common", "Rare", "Epic", "Legendary" })
+                        Require(before.Exists(delegate(SparkleServices.Profile.CollectionStat s) { return s.collectionTypeName == name && s.rarity == rarity && s.numTypes > 0 && s.numTypesOwned == 0; }),
+                            "No stat for the profile tab " + name + " / " + rarity + ".");
+            });
             test("offline-original-deck-catalog-and-native-legal-practice", delegate {
                 int expected = config.DeckInfo.Count;
                 foreach (CustomDeck original in config.CustomDecks) expected += original.Decks == null || original.Decks.Count == 0 ? 1 : original.Decks.Count;

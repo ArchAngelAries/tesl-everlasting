@@ -46,12 +46,45 @@ namespace OfflineEngine
             return granted;
         }
 
+        // Levels: the XP to reach (current level + n), credited as earned so each level's reward is queued. Returns levels gained.
+        public static int AddLevels(OfflinePlayerStateData d, int n)
+        {
+            int level = OfflineLevelService.Level(d.xp), target = Math.Min(OfflineLevelService.MaxLevel, level + n);
+            if (target <= level) return 0;
+            int needed = 0;
+            for (int l = 1; l < target; l++) needed += OfflineLevelService.XpNeeded(l);
+            OfflineLevelService.Credit(d, needed - d.xp);
+            return OfflineLevelService.Level(d.xp) - level;
+        }
+
+        // Every owned regular copy becomes a premium copy (the collection keeps the same number of copies). Returns copies.
+        public static int MakeAllPremium(OfflinePlayerStateData d)
+        {
+            int changed = 0;
+            for (int i = 0; i < d.cardIds.Count; i++)
+            {
+                if (d.cardCounts[i] <= 0) continue;
+                changed += d.cardCounts[i]; d.cardPremiumCounts[i] += d.cardCounts[i]; d.cardCounts[i] = 0;
+            }
+            return changed;
+        }
+
+        // Packs of one store set, added to the player's unopened packs.
+        public static void AddPacks(OfflinePlayerStateData d, int offer, int count)
+        { OfflinePackService.AddPackages(d, OfflinePackService.StoreOffers[offer].Bundle, count); }
+
         public static void RefreshClient()
         {
             ServicesManager services = Pixelplacement.Singleton<ServicesManager>.Instance;
             if (services == null) return;
             if (services.Profile != null) services.Profile.Refresh();
             if (services.Inventory != null) services.Inventory.Refresh();
+            if (services.Packages != null) services.Packages.Refresh();
+            if (services.Quests != null) services.Quests.Refresh();
+            if (services.Rewards != null) services.Rewards.Refresh();
+            if (services.Campaign != null) services.Campaign.Refresh();
+            if (services.Arena != null) services.Arena.Refresh();
+            if (services.GenericInventory != null) services.GenericInventory.Refresh();
         }
 
         // ---- match -----------------------------------------------------------------------------------
@@ -124,7 +157,9 @@ namespace OfflineEngine
                         break;
                     case MatchCheat.Draw: PlayerActions.DrawCards.StaticExecute(gs, me, 1, PlayerActions.DrawCards.DrawDeck.Self, ServerCardCatalog.MoveOperationType.DefaultDraw, false, true, -1); break;
                     case MatchCheat.Heal: if (avatar != null) CardActions.Heal.StaticExecute(gs, avatar, new List<ServerCard> { avatar }, 10, -1, false, false); break;
-                    case MatchCheat.Win: if (foeAvatar != null) PlayerActions.DamageAvatarOfPlayer.StaticExecute(gs, null, foe, foeAvatar.CurrentHealth + 1, -1); break;
+                    // Some story battles block the win (DBH Jail Guards' Imprisoned Criminal: "Your opponent can't win"), so the
+                    // cheat also forces the loss, as the game's own developer ForceWin cheat ends the match outright.
+                    case MatchCheat.Win: if (foeAvatar != null) PlayerActions.DamageAvatarOfPlayer.StaticExecute(gs, null, foe, foeAvatar.CurrentHealth + 1, -1); foe.ForceLoss = true; break;
                     // a native move from the discard pile to the hand (counts as a draw, as the game's own discard-to-hand cards do)
                     case MatchCheat.ReturnFromDiscard: CardActions.ReturnToHand.StaticExecute(gs, avatar, back, me, false, false, false, -1, false, false); break;
                     // the event an enemy rune break raises: your werewolves change form (enemy ones do not)
@@ -183,8 +218,20 @@ namespace OfflineEngine
         private static OfflinePlayerState state;
         private bool open;
         private string status = "";
-        private Rect window = new Rect(40, 60, 360, 680);
+        private Rect window = new Rect(40, 40, 560, 600);
         private Vector2 scroll;
+        private float contentHeight = -1f;   // measured each repaint; the window is as tall as this until the player resizes it
+        private bool userSized, resizing;
+        private const float Grip = 16f, Chrome = 70f;   // resize corner; title bar + Close row + padding
+        public const float Margin = 8f, MinWidth = 300f, MinHeight = 160f;
+
+        // Keeps the window inside the screen: no wider or taller than the screen minus a margin, never off its edges.
+        public static Rect Fit(Rect r, float screenWidth, float screenHeight)
+        {
+            float w = Mathf.Min(Mathf.Max(r.width, MinWidth), Mathf.Max(screenWidth - 2 * Margin, 50f));
+            float h = Mathf.Min(Mathf.Max(r.height, MinHeight), Mathf.Max(screenHeight - 2 * Margin, 50f));
+            return new Rect(Mathf.Clamp(r.x, 0f, Mathf.Max(screenWidth - w, 0f)), Mathf.Clamp(r.y, 0f, Mathf.Max(screenHeight - h, 0f)), w, h);
+        }
         private int discardPick = -1;
 
         public static void Install(MonoBehaviour host, OfflinePlayerState playerState)
@@ -194,25 +241,49 @@ namespace OfflineEngine
             if (host.gameObject.GetComponent<OfflineCheatMenu>() == null) host.gameObject.AddComponent<OfflineCheatMenu>();
         }
 
-        private bool storiesForGold, freeDecks;
+        private bool storiesForGold, freeDecks, freeArena;
+        private int multiplier = 1, packSet;
+        private static readonly int[] Multipliers = { 1, 2, 5, 10 };
         private void Update()
         {
             OfflineMenuInputGuard.Track(open, window);   // clicks on the menu do not reach the board or buttons behind it
             if (!Input.GetKeyDown(KeyCode.F10)) return;
             open = !open;
-            if (open && state != null) { OfflinePlayerStateData s = state.Snapshot(); storiesForGold = s.storiesForGold; freeDecks = s.freeDeckBuilding; }
+            if (open && state != null) { OfflinePlayerStateData s = state.Snapshot(); storiesForGold = s.storiesForGold; freeDecks = s.freeDeckBuilding;
+                freeArena = s.freeArena; multiplier = s.RewardMultiplier(); }
         }
 
         private void OnGUI()
         {
             if (!open) return;
             GUI.depth = -20000;
-            window = GUI.Window(0x7E51, window, Draw, "TESL: Everlasting - offline (F10)");
+            Event e = Event.current;
+            if (resizing)
+            {   // the corner follows the mouse until the button is released
+                if (e.type == EventType.MouseDrag) { window.width = e.mousePosition.x - window.x; window.height = e.mousePosition.y - window.y; e.Use(); }
+                else if (e.rawType == EventType.MouseUp) resizing = false;
+            }
+            if (!userSized && contentHeight > 0f) window.height = contentHeight + Chrome;
+            window = Fit(window, Screen.width, Screen.height);
+            window = Fit(GUI.Window(0x7E51, window, Draw, "TESL: Everlasting - offline (F10)"), Screen.width, Screen.height);
         }
 
         private void Draw(int id)
         {
-            scroll = GUILayout.BeginScrollView(scroll);
+            bool buttonWrap = GUI.skin.button.wordWrap, labelWrap = GUI.skin.label.wordWrap;
+            GUI.skin.button.wordWrap = true; GUI.skin.label.wordWrap = true;   // long labels wrap instead of needing a horizontal scroll bar
+            try { DrawBody(); }
+            finally { GUI.skin.button.wordWrap = buttonWrap; GUI.skin.label.wordWrap = labelWrap; }
+            Rect grip = new Rect(window.width - Grip, window.height - Grip, Grip, Grip);
+            GUI.Box(grip, "");
+            if (Event.current.type == EventType.MouseDown && grip.Contains(Event.current.mousePosition)) { resizing = true; userSized = true; Event.current.Use(); }
+            GUI.DragWindow(new Rect(0, 0, window.width, 20));   // drag by the title bar
+        }
+
+        private void DrawBody()
+        {
+            scroll = GUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
+            GUILayout.BeginVertical();
             GUILayout.Label("Offline only. Changes your local profile.");
             GUILayout.Label("Currency");
             GUILayout.BeginHorizontal();
@@ -231,7 +302,43 @@ namespace OfflineEngine
                                   : "Free deck building off: the usual copy limits apply when you edit a deck."; });
                 freeDecks = turnOn;
             }
+            if (GUILayout.Button("Make all owned cards premium")) Meta(delegate(OfflinePlayerStateData d) { return OfflineCheats.MakeAllPremium(d) + " card copies are premium now."; });
+            if (GUILayout.Button("Unlock all titles and card backs")) Meta(delegate(OfflinePlayerStateData d) { return "Unlocked " + OfflineCosmetics.UnlockAll(d) + " titles and card backs (avatars are all unlocked already)."; });
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("<", GUILayout.Width(28))) packSet = (packSet + OfflinePackService.StoreOffers.Length - 1) % OfflinePackService.StoreOffers.Length;
+            int set = packSet;
+            if (GUILayout.Button("+5 packs: " + OfflinePackService.StoreOffers[set].Title))
+                Meta(delegate(OfflinePlayerStateData d) { OfflineCheats.AddPacks(d, set, 5); return "Added 5 " + OfflinePackService.StoreOffers[set].Title + "s (open them in the Store)."; });
+            if (GUILayout.Button(">", GUILayout.Width(28))) packSet = (packSet + 1) % OfflinePackService.StoreOffers.Length;
+            GUILayout.EndHorizontal();
+            GUILayout.Label("Progression");
+            if (GUILayout.Button("Rewards x" + multiplier + (multiplier == 1 ? " (as in the original; click for more)" : " (XP and daily quest rewards; click to change)")))
+            {
+                int next = Multipliers[(Array.IndexOf(Multipliers, multiplier) + 1) % Multipliers.Length];
+                Meta(next > 1, delegate(OfflinePlayerStateData d) { d.rewardMultiplier = next;
+                    return next == 1 ? "Rewards back to normal." : "XP and daily quest rewards are now x" + next + "."; });
+                multiplier = next;
+            }
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("+1 level")) Meta(delegate(OfflinePlayerStateData d) { int n = OfflineCheats.AddLevels(d, 1); return n > 0 ? "Gained 1 level (its reward is waiting on the next reward screen)." : "Already at the top level."; });
+            if (GUILayout.Button("+10 levels")) Meta(delegate(OfflinePlayerStateData d) { int n = OfflineCheats.AddLevels(d, 10); return n > 0 ? "Gained " + n + " levels (their rewards are waiting on the next reward screen)." : "Already at the top level."; });
+            GUILayout.EndHorizontal();
+            GUILayout.Label("Daily quests");
+            if (GUILayout.Button("Complete my daily quests")) Meta(delegate(OfflinePlayerStateData d) { return OfflineQuestService.CompleteAll(d) + " quests completed (rewards on the next reward screen)."; });
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Reroll my daily quests")) Meta(delegate(OfflinePlayerStateData d) { return OfflineQuestService.RerollAll(d) + " quests replaced."; });
+            if (GUILayout.Button("New daily quest now")) Meta(delegate(OfflinePlayerStateData d) { return OfflineQuestService.AddOne(d) ? "Added a daily quest." : "The quest list is full (3)."; });
+            GUILayout.EndHorizontal();
+            GUILayout.Label("Arena");
+            if (GUILayout.Button(freeArena ? "Free arena entry: ON (turn off)" : "Free arena entry: OFF (enter arenas without gold or tickets)"))
+            {
+                bool turnOn = !freeArena;
+                Meta(turnOn, delegate(OfflinePlayerStateData d) { d.freeArena = turnOn; return turnOn ? "Arena entry is free." : "Arena entry costs gold or a ticket again."; });
+                freeArena = turnOn;
+            }
+            if (GUILayout.Button("Reroll my arena draft pick")) Meta(delegate(OfflinePlayerStateData d) { int n = OfflineArenaService.RerollPicks(d); return n > 0 ? "New cards to pick from (reopen the draft if they don't show)." : "No arena draft is waiting on a pick."; });
             GUILayout.Label("Stories");
+            if (GUILayout.Button("Unlock Master mode in every story")) Meta(delegate(OfflinePlayerStateData d) { int n = OfflineCampaignService.UnlockMaster(d); return n > 0 ? "Master mode unlocked in " + n + " stories." : "Master mode is already unlocked everywhere."; });
             if (GUILayout.Button(storiesForGold ? "Stories cost gold: ON (make all free again)" : "Stories are free: make unplayed acts cost gold"))
             {
                 bool turnOn = !storiesForGold;
@@ -315,9 +422,13 @@ namespace OfflineEngine
             if (GUILayout.Button("Ko-fi")) Application.OpenURL("https://ko-fi.com/archangelaries");
             if (GUILayout.Button("Patreon")) Application.OpenURL("https://www.patreon.com/c/ArchAngelAries");
             GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+            if (Event.current.type == EventType.Repaint) contentHeight = GUILayoutUtility.GetLastRect().height;
             GUILayout.EndScrollView();
+            GUILayout.BeginHorizontal();
             if (GUILayout.Button("Close")) open = false;
-            GUI.DragWindow();
+            GUILayout.Space(Grip);
+            GUILayout.EndHorizontal();
         }
 
         private void Meta(Func<OfflinePlayerStateData, string> change) { Meta(true, change); }

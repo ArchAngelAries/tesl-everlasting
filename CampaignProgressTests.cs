@@ -59,6 +59,24 @@ namespace OfflineEngine
                 Require(again[0] == first[0], "a repeated claim did not get its contents back");
                 Require(d.gold == gold, "a repeated claim paid again");
             });
+            test("replaying-a-won-chapter-grants-no-chapter-rewards-again", delegate {
+                // 1.0.7 check: a looping TFH run won the finale 17 times. Only the first win may pay the chapter's
+                // gold, cards and packs; later wins only earn ordinary match XP (OfflineLevelService.AwardMatch).
+                foreach (ChapterEvent e in new ChapterEvent[] { FirstRewarded(config, "TFH"), OfflineCampaignService.FindContentEvent(1517504625) })
+                {
+                    Require(e != null && !string.IsNullOrEmpty(e.RewardsBundleKey), "TFH event without rewards");
+                    OfflinePlayerStateData d = new OfflinePlayerStateData();
+                    Require(OfflineRewardsService.GrantEvent(d, e.ResourceId.Id, false), e.ResourceId.Id + ": first win paid nothing");
+                    foreach (SparkleServices.Rewards.RewardPassDescription pass in d.rewards[0].rewardPasses) OfflineRewardsService.Apply(d, pass);
+                    int gold = d.gold, gems = d.gems, rewards = d.rewards.Count, packages = d.packages.Count, cards = 0;
+                    foreach (int c in d.cardCounts) cards += c;
+                    for (int replay = 0; replay < 3; replay++)
+                        Require(!OfflineRewardsService.GrantEvent(d, e.ResourceId.Id, false), e.ResourceId.Id + ": replay " + replay + " paid the chapter again");
+                    int after = 0; foreach (int c in d.cardCounts) after += c;
+                    Require(d.gold == gold && d.gems == gems && d.rewards.Count == rewards && d.packages.Count == packages && after == cards,
+                        e.ResourceId.Id + ": replays changed gold/gems/rewards/packs/cards");
+                }
+            });
             test("story-rewards-keep-their-container-when-they-show-something", delegate {
                 // Mod stories build prefixed keys (OfflineStories.Rewards); they must keep their scroll, not be claimed silently.
                 OfflineRewardsService.PublishCards(config, Path.Combine(output, "shows-bundle-validation.tsv"));
@@ -67,6 +85,40 @@ namespace OfflineEngine
                     Require(OfflineRewardsService.Shows(key), key + " would be claimed without being shown");
                 foreach (string key in new string[] { "xp_50", "onboarding_game_8_bundle_quests", "onboarding_game_14_bundle_quests", "onboarding_game_20_bundle_quests", "", null })
                     Require(!OfflineRewardsService.Shows(key), (key ?? "null") + " would open an empty scroll");
+            });
+            test("a-battle-chosen-in-dialogue-records-its-choice", delegate {
+                // CWC Shaft of Sohleh: "Play as Laaneth." / "Play as Swims-At-Night." picks the battle; "Return to The Inner
+                // Curiosity" later asks for that choice and stayed on its first line when it was never saved.
+                const int Sohleh = 1516409014, Laaneth = -80984073, Swims = 36247678;
+                List<SPTESL.Campaign> old = OfflineCampaignService.Content;
+                try
+                {
+                    OfflineCampaignService.PublishContent(config.Campaigns);
+                    SparkleServices.Campaign.IUserCampaignChoice[] made = new SparkleServices.Campaign.IUserCampaignChoice[2];
+                    int[] battles = { Laaneth, Swims };
+                    for (int i = 0; i < 2; i++)
+                    {
+                        OfflinePlayerStateData d = new OfflinePlayerStateData();
+                        SparkleServices.Campaign.IUserChapterEventData e = new SparkleServices.Campaign.IUserChapterEventData { chapterEventId = Sohleh, isComplete = true };
+                        d.campaigns.Add(new SparkleServices.Campaign.IUserCampaignData { campaignId = 1, ownedActs = new int[0], actData = new SparkleServices.Campaign.IUserActData[] {
+                            new SparkleServices.Campaign.IUserActData { actId = 1, chapterData = new SparkleServices.Campaign.IUserChapterData[] {
+                                new SparkleServices.Campaign.IUserChapterData { chapterId = 1, chapterEventData = new SparkleServices.Campaign.IUserChapterEventData[] { e } } } } } });
+                        Require(OfflineCampaignService.RecordBattleChoice(d, Sohleh, battles[i],
+                            i == 0 ? SparkleServices.Campaign.IUserCampaignChoice.Second : SparkleServices.Campaign.IUserCampaignChoice.First, false), "the played battle's choice was not recorded");
+                        made[i] = e.introChoice;
+                    }
+                    Require(made[0] != SparkleServices.Campaign.IUserCampaignChoice.None && made[1] != SparkleServices.Campaign.IUserCampaignChoice.None && made[0] != made[1],
+                        "Laaneth and Swims-At-Night did not record different choices (" + made[0] + ", " + made[1] + ")");
+                    // A profile from before the fix: the finished event has no choice. No later battle is waiting for it, so none is filled in.
+                    OfflinePlayerStateData older = new OfflinePlayerStateData();
+                    SparkleServices.Campaign.IUserChapterEventData saved = new SparkleServices.Campaign.IUserChapterEventData { chapterEventId = Sohleh, isComplete = true };
+                    older.campaigns.Add(new SparkleServices.Campaign.IUserCampaignData { campaignId = 1, ownedActs = new int[0], actData = new SparkleServices.Campaign.IUserActData[] {
+                        new SparkleServices.Campaign.IUserActData { actId = 1, chapterData = new SparkleServices.Campaign.IUserChapterData[] {
+                            new SparkleServices.Campaign.IUserChapterData { chapterId = 1, chapterEventData = new SparkleServices.Campaign.IUserChapterEventData[] { saved } } } } } });
+                    Require(OfflineCampaignService.MissingBattleChoices(older, true) == 0 && saved.introChoice == SparkleServices.Campaign.IUserCampaignChoice.None
+                        && OfflineCampaignService.MissingBattleChoices(older, false) == 0, "a missing battle choice that stops nothing was filled in");
+                }
+                finally { OfflineCampaignService.PublishContent(old); }
             });
             test("rewards-saved-by-older-versions-never-open-an-empty-scroll", delegate {
                 // A player upgrading from 1.0.4/1.0.5 with an unclaimed chapter reward saved as scrolls, including its quests-only pass.
@@ -304,6 +356,18 @@ namespace OfflineEngine
                 Apply(d, "onboarding_game_8_bundle_title"); Apply(d, "onboarding_game_20_bundle_title");
                 Require(d.ownedTitles.Contains("title_the_smuggler") && d.ownedTitles.Contains("title_the_savior_of_cyrodiil"),
                     "Forgotten Hero title bundles did not add both installed title keys.");
+            });
+            // ENG-31: an opened story scroll is hidden only behind a reward the screen shows. A pack has no model there yet, and a
+            // pass that was already claimed is answered empty; those keep the scroll.
+            test("story-scroll-hidden-only-for-shown-rewards", delegate
+            {
+                OfflinePlayerStateData d = new OfflinePlayerStateData();
+                string[] shown = { "story_choice_gold_10", "story_choice_card_652289987", "onboarding_game_8_bundle_title", "rewards_20_soul_gems" };
+                foreach (string key in shown) Require(OfflineRewardScroll.ShowsSomething(Apply(d, key)), key + " keeps the open scroll in front of its reward.");
+                Require(!OfflineRewardScroll.ShowsSomething(Apply(d, "rewards_puzzle_morrowind_pack")), "A pack, which shows nothing, hides its scroll.");
+                SparkleServices.Rewards.AcceptRewardResponse.AcceptRewardResult empty = new SparkleServices.Rewards.AcceptRewardResponse.AcceptRewardResult();
+                empty.items = new System.Collections.Generic.List<SparkleServices.Rewards.AcceptRewardResponse.AcceptRewardResult.ItemType>();
+                Require(!OfflineRewardScroll.ShowsSomething(empty) && !OfflineRewardScroll.ShowsSomething(null), "An empty reward hides its scroll.");
             });
         }
         private static SparkleServices.Rewards.AcceptRewardResponse.AcceptRewardResult Apply(OfflinePlayerStateData d, string key)

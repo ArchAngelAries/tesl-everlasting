@@ -24,7 +24,9 @@ namespace OfflineEngine
             try
             {
                 // Fixture mod authored with the TESL Modding Suite (fixtures/mods), loaded like a user's enabled mods.
-                OfflineMods.EnsureApplied(config, Path.Combine(Path.Combine(Path.Combine(Path.GetDirectoryName(output.TrimEnd('/', '\\')), "fixtures"), "mods"), "active-mods.json"));
+                // (the checkout's fixtures: a parallel instance writes its exports elsewhere, Paths.ps1 TESL_INSTANCE)
+                string checkout = OfflinePaths.Development ? OfflinePaths.EngineRoot() : Path.GetDirectoryName(output.TrimEnd('/', '\\'));
+                OfflineMods.EnsureApplied(config, Path.Combine(Path.Combine(Path.Combine(checkout, "fixtures"), "mods"), "active-mods.json"));
                 RuleImporter.Load(config, output);
                 PrepareGenericFixtures(config);
                 Harmony harmony = new Harmony("local.tesl.offline.tests");
@@ -44,6 +46,7 @@ namespace OfflineEngine
                 OriginalTargetedSummonTests.Run(config, Test);
                 OriginalSpellBattleTests.Run(config, Test);
                 OriginalRemovalUtilityTests.Run(config, Test);
+                SwapPositionTests.Run(config, Test);
                 OfflineCardBehaviourTests.Run(config, Test);
                 OriginalMagickaConditionTests.Run(config, Test);
                 OriginalKeywordTriggerTests.Run(config, Test);
@@ -53,6 +56,7 @@ namespace OfflineEngine
                 OriginalAuraTests.Run(config, Test);
                 OriginalRandomBetrayTests.Run(config, Test, output);
                 OriginalSpecTests.Run(config, Test, output);
+                RulesFileTests.Run(config, Test, output);
                 OriginalItemAbilityTests.Run(config, Test);
                 OriginalItemRoutingTests.Run(config, Test);
                 OriginalWhileTests.Run(config, Test);
@@ -61,14 +65,30 @@ namespace OfflineEngine
                 ImbuedConsumeTests.Run(config, Test);
                 ConsumeTargetTests.Run(config, Test);
                 StoryLaneRuleTests.Run(config, Test);
+                StartSummonTests.Run(config, output, Test);
+                TelvanniMagickaTests.Run(config, output, Test);
+                DeathLaneTests.Run(config, Test);
+                MultiGroupActivateTests.Run(config, output, Test);
+                MultiGroupAiTests.Run(config, Test);
+                LastGaspOrderTests.Run(config, output, Test);
+                LastGaspTokenTests.Run(config, Test);
+                ForcedPlayTests.Run(config, output, Test);
+                ProphecyFullLaneTests.Run(config, output, Test);
+                SacrificeValueTests.Run(config, output, Test);
+                ItemSummonSelfTests.Run(config, output, Test);
                 QuestGoalTests.Run(config, Test);
                 OfflineCheatTests.Run(config, Test, output);
                 TransformSweepTests.Run(config, Test, output);
                 OriginalFxTests.Run(config, Test, output);
                 EverlastingHostTests.Run(config, Test, output);
+                DeckKeepTests.Run(Test);
+                QuestBoardTests.Run(config, Test, output);
+                OpponentNameTests.Run(config, Test);
+                HistorySendTests.Run(config, Test);
                 EverlastingHost.RunTests(Test);   // installed extensions' own tests
                 OfflineModTests.Run(config, Test, output);
                 OfflineGoldStoreTests.Run(config, Test);
+                ArenaBossTests.Run(config, Test);
                 StoryBranchEvidence.Run(config, Test, output);
                 CampaignProgressTests.Run(config, Test, output);
                 BoneArmorConsumeTests.Run(config, Test);
@@ -173,6 +193,7 @@ namespace OfflineEngine
                     OrdinaryRuleTests.Run(config, Test);
                     StrategicDecisionTests.Run(config, Test);
                 }
+                StoryChoiceTests.Run(config, Test, output);   // last: they start real matches
             }
             finally
             {

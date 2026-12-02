@@ -93,7 +93,18 @@ namespace OfflineEngine
                         + " spell=" + spell.HasSubtype(CardSubtype.Spell) + " phase=" + s._turnStateStack.Peek().Phase + " stack=" + s._turnStateStack.Count);
                     Decision attack = new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = offer.ListUid, ActorCardNetUid = fodder.NetUid.Id };
                     Require(!CommandRestoration.ValidateDecision(attack, offer, s.CardCatalog, s.Players[player]), "Ordinary command admitted during a Betray offer.");
+                    int historyBefore = Messages(s.HistoryLog).Count;
                     f.Betray(spell, fodder, player);
+                    // ENG-25: the client shows the replay (and lets it be dragged) only from a MOVE_CARDS into its Betray zone.
+                    List<HistoryItem> sent = Messages(s.HistoryLog);
+                    int betrayEvent = -1, shown = -1;
+                    for (int i = historyBefore; i < sent.Count; i++)
+                    {
+                        if (sent[i].Type == HistoryType.EventBetray && betrayEvent < 0) betrayEvent = i;
+                        if (sent[i].Type == HistoryType.ActionMoveCards && sent[i].AffectedCardsArray.Count == 1 && sent[i].AffectedCardsArray[0].CardNetUid == spell.NetUid.Id
+                            && sent[i].AffectedCardsArray[0].CurrentPosition.GameZoneName == (int)GameZoneName.Betray) shown = i;
+                    }
+                    Require(betrayEvent >= 0 && shown > betrayEvent, "The Betray replay was not announced to the client: event " + betrayEvent + ", move to the Betray zone " + shown);
                     CardCommandList replay = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
                     Require(spell.CurrentGameZoneType == GameZoneType.Betray && fodder.CurrentGameZoneName != GameZoneName.CreatureBoard && f.CemeteryHas(player, Mudcrab)
                         && replay.ValidCommands.Count == 1 && (replay.ValidCommands[0].ValidCardCommandMask & (int)CardCommand.BetrayPlay) != 0
@@ -110,6 +121,133 @@ namespace OfflineEngine
                 }
             });
 
+            // ENG-25 (Nexus, 1.0.6): after a Betray sacrifice the replay could not happen and the turn locked (no plays, no end
+            // turn). Here the first Drain Blood kills the only enemy creature and the sacrifice is the last friendly one, so the
+            // free replay has no legal target: the action must return to the cemetery and the turn must go on normally.
+            test("betray-replay-without-a-target-ends-cleanly-and-the-turn-goes-on", delegate {
+                using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Mudcrab))
+                {
+                    Simulation s = f.Sim; int player = s._turnStateStack.Peek().ActivePlayerIndex;
+                    ServerCard spell = f.Create(DrainBlood, player, GameZoneName.Hand), spare = f.Create(Mudcrab, player, GameZoneName.Hand);
+                    ServerCard fodder = f.Create(Mudcrab, player, GameZoneName.CreatureBoard);
+                    ServerCard enemy = f.Create(Mudcrab, 1 - player, GameZoneName.CreatureBoard);
+                    f.Event(delegate { PlayerActions.SetMana.StaticExecute(DecisionRestoration.State(s, s._turnStateStack.Peek()), s.Players[player], 12); });
+                    s._turnStateStack.Peek().CurrentCommandItem = s.CardCatalog.GenerateCardCommandItem(s.Players[player], s.Players[1 - player], s.Players);
+                    f.Play(spell, enemy, player);
+                    Require(enemy.CurrentGameZoneName != GameZoneName.CreatureBoard, "Drain Blood did not kill the enemy Mudcrab (health " + enemy.CurrentHealth + ").");
+                    Require(OfflineBetrayRestoration.HasPending(s), "No Betray offer after the first play.");
+                    f.Betray(spell, fodder, player);
+                    CardCommandList after = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                    bool betrayCommand = false, playSpare = false;
+                    foreach (CardCommandState c in after.ValidCommands)
+                    {
+                        if ((c.ValidCardCommandMask & ((int)CardCommand.BetrayChoice | (int)CardCommand.BetrayPlay)) != 0) betrayCommand = true;
+                        if (c.CardNetUid == spare.NetUid.Id && (c.ValidCardCommandMask & 15) != 0) playSpare = true;
+                    }
+                    Require(!OfflineBetrayRestoration.HasPending(s) && !betrayCommand && !after.MustSelectCommand && spell.CurrentGameZoneName == GameZoneName.Cemetery
+                        && fodder.CurrentGameZoneName != GameZoneName.CreatureBoard,
+                        "Betray without a replay target left the turn locked: pending=" + OfflineBetrayRestoration.HasPending(s) + " betrayCommand=" + betrayCommand
+                        + " must=" + after.MustSelectCommand + " spell=" + spell.CurrentGameZoneName + " commands=" + after.ValidCommands.Count);
+                    Require(playSpare, "Ordinary plays were not offered after the Betray ended.");
+                    f.PlayCreatureLane(spare, 0, player);
+                    f.EndTurn();
+                    Require(s._turnStateStack.Peek().ActivePlayerIndex != player, "The turn could not end after the Betray.");
+                }
+            });
+            // Gauntlet 2026-11-29: Blood Sacrament's damage breaks the opponent's rune while its own Betray is pending. The opponent's
+            // free Prophecy play was rejected (ProcessPlayCard check 5) and the window ended with "Prophecy finished without playing".
+            test("betray-pending-does-not-block-the-opponents-prophecy", delegate {
+                using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, NativeKeywordRules.LurkingCrocodileId))
+                {
+                    Simulation s = f.Sim; int player = s._turnStateStack.Peek().ActivePlayerIndex, foe = 1 - player;
+                    ServerCard spell = f.Create(Sacrament, player, GameZoneName.Hand), fodder = f.Create(Mudcrab, player, GameZoneName.CreatureBoard);
+                    f.Event(delegate { f.Avatar(foe).SetAvatarHealthPreGame(26); });
+                    f.Mana(player, 12); f.Refresh(player);
+                    CardCommandList list = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                    s.PlayerServiceClients[player]._decisionMessages.Enqueue(new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = list.ListUid, ActorCardNetUid = spell.NetUid.Id });
+                    f.Until(delegate { TurnState top = s._turnStateStack.Peek(); return top.Phase == TurnPhase.Interrupt && top.CurrentCommandItem != null && top.CurrentSequence == null; });
+                    Require(OfflineBetrayRestoration.HasPending(s), "The Betray was not pending during the opponent's Prophecy window.");
+                    CardCommandList window = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                    ServerCard prophecy = s.CardCatalog.FindCardInDynamicZone(delegate(ServerCard c) { return true; }, s.Players[foe].NetId, GameZoneName.Prophecy);
+                    Require(prophecy != null && s._turnStateStack.Peek().ActivePlayerIndex == foe, "The opponent was not offered a Prophecy.");
+                    Decision free = new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = window.ListUid, ActorCardNetUid = prophecy.NetUid.Id, LaneIndex = 0, PositionIndex = 0 };
+                    Require(CommandRestoration.ValidateDecision(free, window, s.CardCatalog, s.Players[foe]), "The Prophecy play is not a valid command.");
+                    s.PlayerServiceClients[foe]._decisionMessages.Enqueue(free);
+                    f.Until(delegate { return s._turnStateStack.Count == 1 && OriginalTargetedSummonTests.Ready(s); });
+                    Require(prophecy.CurrentGameZoneName == GameZoneName.CreatureBoard, "The opponent's Prophecy was not played: " + prophecy.CurrentGameZoneName);
+                    CardCommandList offer = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                    Require(s._turnStateStack.Peek().ActivePlayerIndex == player && offer.ValidCommands.Count == 1
+                        && (offer.ValidCommands[0].ValidCardCommandMask & (int)CardCommand.BetrayChoice) != 0, "The Betray offer was lost after the Prophecy.");
+                    f.Betray(spell, fodder, player);
+                    f.Play(spell, null, player);
+                    Require(!OfflineBetrayRestoration.HasPending(s) && f.Avatar(foe).CurrentHealth == 22 && spell.CurrentGameZoneName == GameZoneName.Cemetery,
+                        "The Betray replay after the Prophecy differs: health " + f.Avatar(foe).CurrentHealth + ", spell " + spell.CurrentGameZoneName);
+                }
+            });
+            // ENG-32: the other ways a Prophecy can meet a pending Betray.
+            test("betray-pending-opponent-action-prophecy", delegate { ActionProphecy(config, true); });
+            test("betray-pending-action-prophecy-kills-the-only-sacrifice", delegate { ActionProphecy(config, false); });
+            test("betray-pending-opponent-declines-the-prophecy", delegate {
+                using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, NativeKeywordRules.LurkingCrocodileId))
+                {
+                    Simulation s = f.Sim; int player = s._turnStateStack.Peek().ActivePlayerIndex, foe = 1 - player;
+                    ServerCard fodder, spell = Sacramental(f, player, out fodder);
+                    ServerCard prophecy = Window(f, foe);
+                    Answer(f, foe, prophecy, null, true);
+                    Require(prophecy.CurrentGameZoneName == GameZoneName.Hand, "The declined Prophecy is not in hand: " + prophecy.CurrentGameZoneName);
+                    FinishSacrament(f, spell, fodder, player);
+                }
+            });
+            // The caster's own Prophecy: Drain Blood kills an enemy Black Hand Messenger, whose Last Gasp breaks the caster's rune.
+            foreach (bool decline in new bool[] { false, true })
+            {
+                bool keep = decline;
+                test("betray-pending-casters-own-prophecy-" + (keep ? "kept" : "played"), delegate {
+                    using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, NativeKeywordRules.LurkingCrocodileId))
+                    {
+                        Simulation s = f.Sim; int player = s._turnStateStack.Peek().ActivePlayerIndex, foe = 1 - player;
+                        ServerCard spell = f.Create(DrainBlood, player, GameZoneName.Hand), fodder = f.Create(Mudcrab, player, GameZoneName.CreatureBoard);
+                        ServerCard messenger = f.Create(BlackHandMessenger, foe, GameZoneName.CreatureBoard), second = f.CreateIn(Leviathan, foe, GameZoneName.CreatureBoard, 1);
+                        Require(messenger.CurrentHealth <= 2, "The fixture's Messenger survives Drain Blood: health " + messenger.CurrentHealth);
+                        f.Event(delegate { f.Avatar(player).SetAvatarHealthPreGame(26); });
+                        f.Mana(player, 12); f.Refresh(player);
+                        Cast(f, spell, messenger, player);
+                        ServerCard prophecy = Window(f, player);
+                        Answer(f, player, prophecy, null, keep);
+                        Require(prophecy.CurrentGameZoneName == (keep ? GameZoneName.Hand : GameZoneName.CreatureBoard), "The caster's Prophecy did not resolve: " + prophecy.CurrentGameZoneName);
+                        Offered(f, player);
+                        f.Betray(spell, fodder, player);
+                        f.Play(spell, second, player);
+                        Require(!OfflineBetrayRestoration.HasPending(s) && second.CurrentHealth == 6 && spell.CurrentGameZoneName == GameZoneName.Cemetery,
+                            "The replay after the caster's own Prophecy differs: " + second.CurrentHealth + " " + spell.CurrentGameZoneName);
+                        f.EndTurn();
+                    }
+                });
+            }
+            // The sacrifice itself breaks the rune: the opponent's Prophecy comes while the replay is owed.
+            test("betray-sacrifice-breaks-a-rune-and-the-replay-still-comes", delegate {
+                using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, NativeKeywordRules.LurkingCrocodileId))
+                {
+                    Simulation s = f.Sim; int player = s._turnStateStack.Peek().ActivePlayerIndex, foe = 1 - player;
+                    ServerCard spell = f.Create(DrainBlood, player, GameZoneName.Hand), messenger = f.Create(BlackHandMessenger, player, GameZoneName.CreatureBoard);
+                    ServerCard enemy = f.Create(Leviathan, foe, GameZoneName.CreatureBoard);
+                    f.Event(delegate { f.Avatar(foe).SetAvatarHealthPreGame(26); });
+                    f.Mana(player, 12); f.Refresh(player);
+                    f.Play(spell, enemy, player);
+                    CardCommandList offer = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                    Decision betray = new Decision { Type = CcgRpc.DecisionType.Betray, CommandUid = offer.ListUid, ActorCardNetUid = spell.NetUid.Id };
+                    betray.DiscardCardNetUids.Add(messenger.NetUid.Id);
+                    Require(CommandRestoration.ValidateDecision(betray, offer, s.CardCatalog, s.Players[player]), "The Betray choice is invalid.");
+                    s.PlayerServiceClients[player]._decisionMessages.Enqueue(betray);
+                    ServerCard prophecy = Window(f, foe);
+                    Answer(f, foe, prophecy, null, false);
+                    Require(prophecy.CurrentGameZoneName == GameZoneName.CreatureBoard, "The Prophecy was not played: " + prophecy.CurrentGameZoneName);
+                    f.Play(spell, enemy, player);
+                    Require(!OfflineBetrayRestoration.HasPending(s) && enemy.CurrentHealth == 4 && spell.CurrentGameZoneName == GameZoneName.Cemetery,
+                        "The replay after the sacrifice's Prophecy differs: " + enemy.CurrentHealth + " " + spell.CurrentGameZoneName);
+                    f.EndTurn();
+                }
+            });
             test("original-betray-decline-no-creature-and-lane-replays", delegate {
                 using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Mudcrab))
                 {
@@ -172,6 +310,81 @@ namespace OfflineEngine
             return rage;
         }
         private static int Hand(EngineTests.Fixture f, PlayerState p) { return f.Catalog.FindCardCount(GameZoneName.Hand, p.NetId); }
+        private const int BlackHandMessenger = -1118032492, PiercingJavelin = -751645406;
+        private static void Cast(OriginalTargetedSummonTests.LifecycleFixture f, ServerCard spell, ServerCard target, int player)
+        {
+            CardCommandList list = f.Sim._turnStateStack.Peek().CurrentCommandItem.CommandList;
+            Decision play = new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = list.ListUid, ActorCardNetUid = spell.NetUid.Id,
+                TargetCardNetUid = target == null ? CardNetUid.GetInvalid().Id : target.NetUid.Id };
+            Require(CommandRestoration.ValidateDecision(play, list, f.Sim.CardCatalog, f.Sim.Players[player]), "The Betray action is not a valid play.");
+            f.Sim.PlayerServiceClients[player]._decisionMessages.Enqueue(play);
+        }
+        private static ServerCard Sacramental(OriginalTargetedSummonTests.LifecycleFixture f, int player, out ServerCard fodder)
+        {
+            ServerCard spell = f.Create(Sacrament, player, GameZoneName.Hand);
+            fodder = f.Create(Mudcrab, player, GameZoneName.CreatureBoard);
+            f.Event(delegate { f.Avatar(1 - player).SetAvatarHealthPreGame(26); });
+            f.Mana(player, 12); f.Refresh(player);
+            Cast(f, spell, null, player);
+            return spell;
+        }
+        // Waits for the seat's Prophecy window, which must open while the Betray is pending.
+        private static ServerCard Window(OriginalTargetedSummonTests.LifecycleFixture f, int seat)
+        {
+            Simulation s = f.Sim;
+            f.Until(delegate { TurnState top = s._turnStateStack.Peek(); return top.Phase == TurnPhase.Interrupt && top.CurrentCommandItem != null && top.CurrentSequence == null; });
+            ServerCard prophecy = s.CardCatalog.FindCardInDynamicZone(delegate(ServerCard c) { return true; }, s.Players[seat].NetId, GameZoneName.Prophecy);
+            Require(OfflineBetrayRestoration.HasPending(s) && s._turnStateStack.Peek().ActivePlayerIndex == seat && prophecy != null,
+                "No Prophecy window for seat " + seat + " during the Betray: pending " + OfflineBetrayRestoration.HasPending(s));
+            return prophecy;
+        }
+        private static void Answer(OriginalTargetedSummonTests.LifecycleFixture f, int seat, ServerCard prophecy, ServerCard target, bool keep)
+        {
+            Simulation s = f.Sim;
+            CardCommandList window = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+            Decision d = new Decision { Type = keep ? CcgRpc.DecisionType.ToHand : CcgRpc.DecisionType.Play, CommandUid = window.ListUid,
+                ActorCardNetUid = prophecy.NetUid.Id, TargetCardNetUid = target == null ? CardNetUid.GetInvalid().Id : target.NetUid.Id };
+            Require(CommandRestoration.ValidateDecision(d, window, s.CardCatalog, s.Players[seat]), "The Prophecy answer is not a valid command: " + d.Type);
+            s.PlayerServiceClients[seat]._decisionMessages.Enqueue(d);
+            f.Until(delegate { return OriginalTargetedSummonTests.Ready(s); });
+        }
+        private static void Offered(OriginalTargetedSummonTests.LifecycleFixture f, int player)
+        {
+            TurnState t = f.Sim._turnStateStack.Peek();
+            CardCommandList offer = t.CurrentCommandItem.CommandList;
+            Require(t.ActivePlayerIndex == player && offer.ValidCommands.Count == 1 && (offer.ValidCommands[0].ValidCardCommandMask & (int)CardCommand.BetrayChoice) != 0,
+                "The Betray offer did not come back after the Prophecy.");
+        }
+        private static void FinishSacrament(OriginalTargetedSummonTests.LifecycleFixture f, ServerCard spell, ServerCard fodder, int player)
+        {
+            Offered(f, player);
+            f.Betray(spell, fodder, player);
+            f.Play(spell, null, player);
+            Require(!OfflineBetrayRestoration.HasPending(f.Sim) && f.Avatar(1 - player).CurrentHealth == 22 && spell.CurrentGameZoneName == GameZoneName.Cemetery,
+                "The replay after the Prophecy differs: health " + f.Avatar(1 - player).CurrentHealth + ", spell " + spell.CurrentGameZoneName);
+            f.EndTurn();
+        }
+        private static void ActionProphecy(GameConfiguration config, bool spare)
+        {
+            using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, PiercingJavelin))
+            {
+                Simulation s = f.Sim; int player = s._turnStateStack.Peek().ActivePlayerIndex, foe = 1 - player;
+                ServerCard other = spare ? f.CreateIn(Leviathan, player, GameZoneName.CreatureBoard, 1) : null;
+                ServerCard fodder, spell = Sacramental(f, player, out fodder);
+                ServerCard prophecy = Window(f, foe);
+                Answer(f, foe, prophecy, fodder, false);
+                Require(fodder.CurrentGameZoneName != GameZoneName.CreatureBoard && prophecy.CurrentGameZoneName == GameZoneName.Cemetery,
+                    "The action Prophecy did not resolve: target " + fodder.CurrentGameZoneName + ", Prophecy " + prophecy.CurrentGameZoneName);
+                if (spare) { FinishSacrament(f, spell, other, player); return; }
+                // Nothing is left to sacrifice: the Betray ends and the turn goes on.
+                CardCommandList after = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                Require(!OfflineBetrayRestoration.HasPending(s) && !after.MustSelectCommand && spell.CurrentGameZoneName == GameZoneName.Cemetery,
+                    "A Betray with nothing left to sacrifice locked the turn: pending " + OfflineBetrayRestoration.HasPending(s) + ", must " + after.MustSelectCommand);
+                f.EndTurn();
+            }
+        }
+        private static List<HistoryItem> Messages(HistoryLog log)
+        { return (List<HistoryItem>)HarmonyLib.AccessTools.Field(typeof(HistoryLog), "_messageLog").GetValue(log); }
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     }
 }

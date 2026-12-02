@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace OfflineEngine
 {
-    // The extension interface of TESL: Everlasting (owner 2026-11-07: expansions such as TESL: Aetherius are separate
+    // The extension interface of TESL: Everlasting (owner 2026-11-07: expansions are separate
     // products that integrate as if they were always in the game). Expansions are their own BepInEx plugins that depend on
     // local.tesl.offline and use only this class. The restoration contains no expansion code.
     //
@@ -15,7 +15,7 @@ namespace OfflineEngine
     // with a clear message, never a silent break. New members are added in a way that keeps older callers working; a
     // breaking change gets a new ApiVersion and Supported keeps the old one while it can.
     //
-    // Hooks (X numbers follow the progression plan, PROPOSALS.md section 1, kept with the TESL: Aetherius research):
+    // Hooks (X numbers follow the progression plan, PROPOSALS.md section 1, kept with the extension research):
     //   registry and capabilities, X1 match lifecycle, X2 reward delivery, X3 content listing (resolved mod state), X4
     //   extension data files, X8 assist and launch state, X9 wallet and inventory writes (through X2 entries), X10 client
     //   refresh, X13 clock, X6 F10 pages, local service routes, and engine-test registration.
@@ -47,7 +47,7 @@ namespace OfflineEngine
 
         // Host features added inside API 1, listed as always-active entries so an extension can require them like any
         // dependency ("everlasting.ai-decks>=1"); an older engine lacks the entry and MissingDependencies says so.
-        public static readonly string[] HostFeatures = { "everlasting.ai-decks", "everlasting.catalog-decks", "everlasting.store-decks" };
+        public static readonly string[] HostFeatures = { "everlasting.ai-decks", "everlasting.catalog-decks", "everlasting.store-decks", "everlasting.quests" };
         private static readonly bool hostFeaturesListed = ListHostFeatures();
         private static bool ListHostFeatures()
         {
@@ -141,6 +141,7 @@ namespace OfflineEngine
         // ---- player state ---------------------------------------------------------------------------------------
         private static OfflinePlayerState state;
         internal static void SetState(OfflinePlayerState s) { state = s; }
+        internal static OfflinePlayerState State { get { return state; } }
 
         // Tests only: a throwaway profile in a temporary folder (returns a handle that restores the real one).
         public static IDisposable UseTestProfile()
@@ -296,7 +297,7 @@ namespace OfflineEngine
         // store-deck provider offers them. Register before the game configuration loads (plugin Awake).
         public sealed class CatalogDeck
         {
-            public string TypeName, Name;  // TypeName: unique, prefix with the extension id (e.g. "aetherius.decks.dl-1234")
+            public string TypeName, Name;  // TypeName: unique, prefix with the extension id (e.g. "myextension.decks.dl-1234")
             public int ArtCardId;          // the card whose art is the deck's tile
             public List<KeyValuePair<int, int>> Cards = new List<KeyValuePair<int, int>>();   // card id, copies
         }
@@ -475,6 +476,55 @@ namespace OfflineEngine
         {
             lock (routes) foreach (KeyValuePair<string, OfflineLocalServices.Handler> r in routes) services.Register(r.Key, r.Value);
         }
+
+        // ---- everlasting.quests@1: extension daily quests (such as lore dailies) ---------------------------
+        // Host feature "everlasting.quests" version 1 (require "everlasting.quests>=1"; older engines lack it, older extensions
+        // never set QuestBoard, and the engine's own daily rotation runs as before).
+        // 1. EnsureQuest(QuestDef): makes a client Quest resource on demand (Daily, Production, ResourceId = TypeHash/TypeName,
+        //    its texts under everlasting.quest.<TypeName>.title|gametext|desc) with a native QuestGoal. Idempotent; safe from any
+        //    thread (the configuration changes on the main thread). Returns null, or why the quest cannot be counted.
+        // 2. QuestBoard: when set, quests/fetch, quests/select and quests/skip ask it instead of the engine's rotation; held
+        //    quests are counted in matches like native ones, and a completed extension quest pays Completed(hash) (bundle
+        //    entries) through the Quest reward window. Native dailies may be mixed in: an offer whose Quest is null must be a
+        //    NativeDailyQuests() hash, and keeps its native reward.
+        // 3. CountedQuestGoals() / CountedQuestRequirementKeys(): what the engine really counts.
+        // 4. NativeDailyQuests(): the engine's offerable native dailies.
+        public sealed class QuestDef
+        {
+            public int TypeHash;                 // the client's quest id (nonzero, not an installed quest's id)
+            public string TypeName;              // unique name, e.g. myextension.task.<id>
+            public string Giver = "Neutral";     // QuestGiverType: Fighters, Thieves, Mages, Winterhold, Companions, Neutral
+            public int Rank = 1;
+            public string Title, GameText, Description;
+            public string PostCompletion;        // shown once the quest is done; null = the Description
+            // The goal: GoalJson is the live-content goal object {"type","value","cardRequirements":[{cardType, attribute,
+            // race, subtype, keyword, minCost, maxCost}], "deckAttributes":[...], "withThreeAttributes"}; when null,
+            // GoalType + GoalValue alone.
+            public string GoalType, GoalJson;
+            public int GoalValue;
+        }
+        public sealed class QuestOffer
+        {
+            public int TypeHash;
+            public bool Held;                    // accepted (counted in matches); false = one of today's choices
+            public int Gold, Gems, Packs;        // what the quest window shows as the reward
+            public string PackType;              // e.g. cardpack_core when Packs > 0
+            public QuestDef Quest;               // the extension quest, or null for a native daily (NativeDailyQuests)
+        }
+        public sealed class QuestBoardProvider
+        {
+            public string ExtensionId;
+            public Func<List<QuestOffer>> Fetch;         // held quests and today's choice
+            public Func<int, bool> Select;               // the player takes one of today's choice (quests/select)
+            public Func<int, QuestOffer> Skip;           // swap a held quest (quests/skip): its replacement, or null when refused
+            public Func<int, string[]> Completed;        // an extension quest was finished: its reward entries (bundle language)
+        }
+        public static volatile QuestBoardProvider QuestBoard;
+        public static string EnsureQuest(QuestDef def) { return OfflineQuestService.Ensure(def); }
+        public static string[] CountedQuestGoals() { return OfflineQuestService.CountedGoals(); }
+        public static string[] CountedQuestRequirementKeys() { return (string[])OfflineQuestService.RequirementKeys.Clone(); }
+        public sealed class NativeQuestInfo { public int TypeHash, GoalValue; public string TypeName, Giver, GoalType, Reward; }   // Reward: gold:<n> or pack:<set>
+        public static List<NativeQuestInfo> NativeDailyQuests() { return OfflineQuestService.NativeDailies(); }
 
         // ---- engine tests ---------------------------------------------------------------------------------------
         // An extension's tests run in the engine test audit (Run-Audit -EngineTests) beside the restoration's own.

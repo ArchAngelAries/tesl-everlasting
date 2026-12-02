@@ -1,6 +1,6 @@
 param([switch]$Force, [switch]$Forget)
 $ErrorActionPreference = 'Stop'
-$gameRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+. (Join-Path $PSScriptRoot 'Paths.ps1'); $gameRoot = Get-TeslGameRoot
 # Owner choice (Enable-Offline.ps1): the engine stays on for normal launches. After a diagnostic the current build is
 # reinstalled instead of removed. -Force disables anyway (this time); -Forget also drops the choice.
 $marker = Join-Path $gameRoot '.offline-user-data/engine-enabled'

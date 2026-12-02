@@ -7,23 +7,25 @@ namespace OfflineEngine
     public static class OriginalRemovalUtilityTests
     {
         private const int Leviathan = 1427457192, Mudcrab = 620729069; // Swamp Leviathan 8/8, Enraged Mudcrab 2/1.
-        private const int Rage = 1055804545, Execute = -37005376, FinishOff = -1991073211, Leaflurker = -427132516, Footpad = -1248991397,
+        private const int Rage = 1055804545, Execute = -37005376, FinishOff = -1991073211,
             Courier = 416064061, TinyDragon = 888500878, Web = 1640425267, Grasp = -1912323229;
+        // Leaflurker, Back-Alley Footpad and Gloomlurker now run their original Summon graphs; OriginalTargetedSummonTests
+        // plays them as the client does.
         private static OriginalRemovalUtilityRules.Kind K(int id) { return OriginalRemovalUtilityRules.KindOf(id); }
         private static bool Gone(ServerCard c) { return c.IsDying() || c.CurrentGameZoneName != GameZoneName.CreatureBoard; }
         private static void Wound(EngineTests.Fixture f, ServerCard c) { c.ModifyCurrentHealth(-1, null, f.State, true); }
 
         public static void Run(GameConfiguration config, Action<string,Action> test)
         {
-            test("original-removal-utility-17-exact-atomic-metadata-owned-graph", delegate {
+            test("original-removal-utility-13-exact-atomic-metadata-owned-graph", delegate {
                 List<Card> cards = OriginalRemovalUtilityRules.Validate(config);
-                Require(cards.Count == 17 && OriginalRemovalUtilityRules.Count == 17, "Original removal/utility inventory differs.");
-                object before = cards[0].ActionPlayInformation; string text = cards[16].Description;
+                Require(cards.Count == 13 && OriginalRemovalUtilityRules.Count == 13, "Original removal/utility inventory differs.");
+                object before = cards[0].ActionPlayInformation; string text = cards[12].Description;
                 try {
-                    cards[16].Description += " Extra effect."; bool rejected = false;
+                    cards[12].Description += " Extra effect."; bool rejected = false;
                     try { OriginalRemovalUtilityRules.Restore(config); } catch (NotSupportedException) { rejected = true; }
                     Require(rejected && Object.ReferenceEquals(before, cards[0].ActionPlayInformation), "Removal/utility atomic preflight failed.");
-                } finally { cards[16].Description = text; }
+                } finally { cards[12].Description = text; }
                 OriginalRemovalUtilityRules.Restore(config); before = cards[0].ActionPlayInformation;
                 OriginalRemovalUtilityRules.Restore(config);
                 Require(Object.ReferenceEquals(before, cards[0].ActionPlayInformation), "Removal/utility graph identity changed.");
@@ -48,8 +50,7 @@ namespace OfflineEngine
                     int id = card.ResourceId.Id, a = OriginalRemovalUtilityRules.Value(id);
                     EngineTests.Fixture f = new EngineTests.Fixture(config);
                     OriginalRemovalUtilityRules.Kind kind = K(id);
-                    bool creature = kind == OriginalRemovalUtilityRules.Kind.DestroyWoundedSummon || kind == OriginalRemovalUtilityRules.Kind.CoverSummon
-                        || kind == OriginalRemovalUtilityRules.Kind.LastGaspDraw || kind == OriginalRemovalUtilityRules.Kind.LaneDamageSummon;
+                    bool creature = kind == OriginalRemovalUtilityRules.Kind.LastGaspDraw || kind == OriginalRemovalUtilityRules.Kind.LaneDamageSummon;
                     ServerCard source = f.CreateId(id, creature ? GameZoneName.CreatureBoard : GameZoneName.Hand, 0, f.One);
                     ServerCard ally = f.CreateId(Leviathan, GameZoneName.CreatureBoard, 0, f.One);
                     ServerCard enemy = f.CreateId(Leviathan, GameZoneName.CreatureBoard, 0, f.Two);
@@ -75,16 +76,9 @@ namespace OfflineEngine
                             f.PlayEffects(source, small);
                             Require(Gone(small) && !Gone(enemy), fail); break;
                         case OriginalRemovalUtilityRules.Kind.DestroyWoundedEnemySpell:
-                        case OriginalRemovalUtilityRules.Kind.DestroyWoundedSummon:
                             Wound(f, enemy);
                             f.PlayEffects(source, enemy);
                             Require(Gone(enemy) && !Gone(far) && !Gone(ally), fail); break;
-                        case OriginalRemovalUtilityRules.Kind.CoverSummon:
-                            f.PlayEffects(source, ally);
-                            Require(ally.QueryAttribute(AttributeType.Cover).Value > 0, fail);
-                            ServerCard guard = f.CreateId(Courier, GameZoneName.CreatureBoard, 1, f.One);
-                            f.PlayEffects(source, guard);
-                            Require(guard.QueryAttribute(AttributeType.Cover).Value == 0, "Native Guard/Cover exclusion bypassed: " + id); break;
                         case OriginalRemovalUtilityRules.Kind.LastGaspDraw:
                             f.CreateId(Mudcrab, GameZoneName.Deck, 0, f.One);
                             int before = f.Catalog.FindCardCount(GameZoneName.Hand, f.One.NetId);
@@ -106,7 +100,7 @@ namespace OfflineEngine
                 {
                     f.One.SetAttribute(AttributeType.Mana, 12);
                     ServerCard execute = OriginalTargetedSummonTests.Hand(f, Execute), finish = OriginalTargetedSummonTests.Hand(f, FinishOff),
-                        lurker = OriginalTargetedSummonTests.Hand(f, Leaflurker), web = OriginalTargetedSummonTests.Hand(f, Web);
+                        web = OriginalTargetedSummonTests.Hand(f, Web);
                     ServerCard bigAlly = f.Create("Swamp Leviathan", GameZoneName.CreatureBoard, 0, f.One);
                     ServerCard smallAlly = f.Create("Enraged Mudcrab", GameZoneName.CreatureBoard, 1, f.One);
                     ServerCard bigEnemy = f.Create("Swamp Leviathan", GameZoneName.CreatureBoard, 0, f.Two);
@@ -116,9 +110,6 @@ namespace OfflineEngine
                     Require(low.Count == 2 && low.Contains(smallAlly.NetUid.Id) && low.Contains(smallEnemy.NetUid.Id), "Execute power-limit targets differ.");
                     CardCommandState finishState = OriginalTargetedSummonTests.Command(commands, finish);
                     Require(finishState == null || (finishState.ValidCardCommandMask & 15) == 0, "Finish Off playable without a Wounded enemy.");
-                    CardCommandState lurkerState = OriginalTargetedSummonTests.Command(commands, lurker);
-                    Require(lurkerState != null && (lurkerState.ValidCardCommandMask & (int)CardCommand.PlayToPosition) != 0 && lurkerState.PlayTargets.Count == 0,
-                        "Leaflurker not playable without a Wounded creature.");
                     List<int> shackle = new List<int>(OriginalTargetedSummonTests.Command(commands, web).PlayTargets);
                     Require(shackle.Count == 2 && !shackle.Contains(bigAlly.NetUid.Id) && !shackle.Contains(smallAlly.NetUid.Id), "Shackle action targeted an ally.");
                     bigAlly.ModifyCurrentHealth(-1, null, f.State, true); bigEnemy.ModifyCurrentHealth(-1, null, f.State, true);
@@ -130,13 +121,11 @@ namespace OfflineEngine
                     Require(debuffed.CurrentHealth == 7 && debuffed.QueryAttribute(AttributeType.Wounded).Value > 0, "Native health debuff did not set Wounded.");
                     commands = f.Commands();
                     List<int> wounded = new List<int>(OriginalTargetedSummonTests.Command(commands, finish).PlayTargets);
-                    List<int> anyWounded = new List<int>(OriginalTargetedSummonTests.Command(commands, lurker).PlayTargets);
                     Require(wounded.Count == 2 && wounded.Contains(bigEnemy.NetUid.Id) && wounded.Contains(debuffed.NetUid.Id), "Finish Off targets differ from the Wounded enemies.");
-                    Require(anyWounded.Count == 3 && anyWounded.Contains(bigAlly.NetUid.Id) && anyWounded.Contains(bigEnemy.NetUid.Id), "Leaflurker Wounded targets differ.");
                 }
             });
 
-            test("original-removal-utility-17-paid-native-plays", delegate {
+            test("original-removal-utility-13-paid-native-plays", delegate {
                 foreach (Card card in OriginalRemovalUtilityRules.Validate(config))
                 using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Mudcrab))
                 {
@@ -151,13 +140,13 @@ namespace OfflineEngine
                     int cost = source.QueryAttribute(AttributeType.ManaCost).Value, deck = f.DeckCount(player);
                     f.Event(delegate {
                         PlayerActions.SetMana.StaticExecute(DecisionRestoration.State(s, s._turnStateStack.Peek()), s.Players[player], 12);
-                        if (kind == OriginalRemovalUtilityRules.Kind.DestroyWoundedEnemySpell || kind == OriginalRemovalUtilityRules.Kind.DestroyWoundedSummon)
+                        if (kind == OriginalRemovalUtilityRules.Kind.DestroyWoundedEnemySpell)
                             enemy.ModifyCurrentHealth(-1, null, DecisionRestoration.State(s, s._turnStateStack.Peek()), true);
                     });
                     s._turnStateStack.Peek().CurrentCommandItem = s.CardCatalog.GenerateCardCommandItem(s.Players[player], s.Players[1 - player], s.Players);
                     ServerCard target = kind == OriginalRemovalUtilityRules.Kind.OpponentDamageDraw || kind == OriginalRemovalUtilityRules.Kind.LastGaspDraw
                         || kind == OriginalRemovalUtilityRules.Kind.LaneDamageSummon ? null
-                        : kind == OriginalRemovalUtilityRules.Kind.CoverSummon ? ally : kind == OriginalRemovalUtilityRules.Kind.DestroyLowPowerSpell ? small : enemy;
+                        : kind == OriginalRemovalUtilityRules.Kind.DestroyLowPowerSpell ? small : enemy;
                     f.Play(source, target, player);
                     bool effect;
                     switch (kind)
@@ -166,13 +155,11 @@ namespace OfflineEngine
                         case OriginalRemovalUtilityRules.Kind.ShackleSpell: effect = enemy.QueryAttribute(AttributeType.Freeze).Value > 0; break;
                         case OriginalRemovalUtilityRules.Kind.OpponentDamageDraw: effect = enemyAvatar.CurrentHealth == 30 - a && f.DeckCount(player) == deck - 1; break;
                         case OriginalRemovalUtilityRules.Kind.DestroyLowPowerSpell: effect = small.CurrentGameZoneName != GameZoneName.CreatureBoard && enemy.CurrentHealth == 8; break;
-                        case OriginalRemovalUtilityRules.Kind.CoverSummon: effect = ally.QueryAttribute(AttributeType.Cover).Value > 0; break;
                         case OriginalRemovalUtilityRules.Kind.LastGaspDraw: effect = f.DeckCount(player) == deck; break;
                         case OriginalRemovalUtilityRules.Kind.LaneDamageSummon: effect = enemy.CurrentHealth == 8 - a && small.CurrentHealth == 1; break; // lane 1 untouched
                         default: effect = enemy.CurrentGameZoneName != GameZoneName.CreatureBoard && small.CurrentHealth == 1; break;
                     }
-                    bool creature = kind == OriginalRemovalUtilityRules.Kind.DestroyWoundedSummon || kind == OriginalRemovalUtilityRules.Kind.CoverSummon
-                        || kind == OriginalRemovalUtilityRules.Kind.LastGaspDraw || kind == OriginalRemovalUtilityRules.Kind.LaneDamageSummon;
+                    bool creature = kind == OriginalRemovalUtilityRules.Kind.LastGaspDraw || kind == OriginalRemovalUtilityRules.Kind.LaneDamageSummon;
                     Require(effect && s.Players[player].QueryAttribute(AttributeType.Mana).Value == 12 - cost && source.QueryGameJournalCount(CardJournal.Played) == 1
                         && source.CurrentGameZoneName == (creature ? GameZoneName.CreatureBoard : GameZoneName.Cemetery) && ally.CurrentHealth == 8,
                         "Original paid removal/utility differs: " + id + " enemy=" + enemy.CurrentHealth + "/" + enemy.CurrentGameZoneName + " small=" + small.CurrentHealth
@@ -215,18 +202,18 @@ namespace OfflineEngine
                             && !RuneProphecyRestoration.HasQueuedEffects(s._turnStateStack.Peek()); });
                         ServerCard source = s.CardCatalog.FindCardInDynamicZone(delegate(ServerCard c) { return c.CardId == id; }, s.Players[player].NetId, GameZoneName.Prophecy);
                         Require(source != null, "Removal/utility rune draw did not offer Prophecy: " + id);
-                        ServerCard target = kind == OriginalRemovalUtilityRules.Kind.LaneDamageSummon ? null : kind == OriginalRemovalUtilityRules.Kind.CoverSummon ? ally : enemy;
+                        ServerCard target = kind == OriginalRemovalUtilityRules.Kind.LaneDamageSummon ? null : enemy;
                         f.Play(source, target, player);
-                        bool effect = kind == OriginalRemovalUtilityRules.Kind.CoverSummon ? ally.QueryAttribute(AttributeType.Cover).Value > 0 : enemy.CurrentHealth == 8 - a;
+                        bool effect = enemy.CurrentHealth == 8 - a;
                         Require(effect && source.QueryGameJournalCount(CardJournal.PlayedAsProphecy) == 1 && s.Players[player].QueryAttribute(AttributeType.Mana).Value == mana
                             && s._turnStateStack.Count == 1 && s._turnStateStack.Peek().ActivePlayerIndex == parent,
                             "Original free removal/utility effect/mana/parent resumption differs: " + id + " enemy=" + enemy.CurrentHealth);
                     }
                 }
-                Require(exercised == 3, "Removal/utility Prophecy inventory differs: " + exercised);
+                Require(exercised == 2, "Removal/utility Prophecy inventory differs: " + exercised);
             });
 
-            test("strategic-original-removal-execute-enemy-cover-ally", delegate {
+            test("strategic-original-removal-execute-enemy", delegate {
                 using (OriginalDamageStrategyTests.Fixture f = new OriginalDamageStrategyTests.Fixture(config))
                 {
                     f.One.SetAttribute(AttributeType.Mana, 1);
@@ -237,16 +224,6 @@ namespace OfflineEngine
                     Require(choice.Type == CcgRpc.DecisionType.Play && choice.ActorCardNetUid == execute.NetUid.Id && choice.TargetCardNetUid == enemy.NetUid.Id,
                         "Original Execute strategy did not destroy the enemy creature.");
                     Require(!enemy.IsDying() && enemy.CurrentGameZoneName == GameZoneName.CreatureBoard, "Execute ranking mutated native state.");
-                }
-                using (OriginalDamageStrategyTests.Fixture f = new OriginalDamageStrategyTests.Fixture(config))
-                {
-                    f.One.SetAttribute(AttributeType.Mana, 0);
-                    ServerCard footpad = OriginalTargetedSummonTests.Hand(f, Footpad);
-                    ServerCard ally = f.Create("Swamp Leviathan", GameZoneName.CreatureBoard, 0, f.One);
-                    ServerCard enemy = f.Create("Swamp Leviathan", GameZoneName.CreatureBoard, 0, f.Two);
-                    Decision choice = f.Choose();
-                    Require(choice.Type == CcgRpc.DecisionType.Play && choice.ActorCardNetUid == footpad.NetUid.Id && choice.TargetCardNetUid == ally.NetUid.Id,
-                        "Original Cover Summon strategy did not cover its own creature.");
                 }
             });
         }

@@ -24,6 +24,17 @@ namespace OfflineEngine
         private static string exportDirectory;
 
         public const string SeedFlag = "--tesl-offline-native-seed=";
+        // Diagnostic driver: are this story event's required outcomes (or its alternative ones) fulfilled, by the client's own
+        // CampaignService logic?
+        private static bool DialogueEventOpen(int campaignId, SPTESL.ChapterEvent e)
+        {
+            Type logic = typeof(CampaignService).GetNestedType("CampaignLogic", System.Reflection.BindingFlags.NonPublic);
+            System.Reflection.MethodInfo check = logic == null ? null : logic.GetMethod("AreAllOutcomeRequirementsFulfilled", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            object user = CampaignService.GetUserCampaignData(campaignId);
+            if (check == null || user == null) return false;
+            if ((bool)check.Invoke(null, new object[] { e.RequiredOutcomes, false, user, null })) return true;
+            return e.AltRequiredOutcomes != null && e.AltRequiredOutcomes.Count > 0 && (bool)check.Invoke(null, new object[] { e.AltRequiredOutcomes, false, user, null });
+        }
         private static string seed;
 
         private static string Seed()
@@ -104,6 +115,7 @@ namespace OfflineEngine
             OfflineWindowList.Install(harmony); OfflineNoIdleKick.Install(harmony);
             OfflineCheatMenu.Install(host, state);
             OfflineMods.Install(harmony);
+            OfflineDeckGuards.Install(harmony);   // decks with cards the game does not have now (ENG-45)
             OfflineStories.Install(harmony);
             OfflineFairPlay.Install(harmony);
             OfflineEmotes.Install(harmony, host);
@@ -114,6 +126,7 @@ namespace OfflineEngine
             harmony.Patch(AccessTools.Method(typeof(SPTESL.BoardInputController), "ReceiveCardCommandState"), null, new HarmonyMethod(typeof(OfflineNativeFlow).GetMethod("ReceiveCommandsPostfix")), null, null, null);
             OfflineGraphics.Install(host, Path.Combine(root, ".offline-user-data/graphics.json"));
             OfflineStoreArt.Install(harmony);
+            OfflineRewardScroll.Install(harmony);
             Debug.Log("OFFLINE NATIVE: local services " + OfflineLocalServices.Instance.RootUrl + "; player '" + Profile.Username + "'.");
             if (diagnostic) host.StartCoroutine(Diagnose());
         }
@@ -306,7 +319,12 @@ namespace OfflineEngine
             {
                 bool more;
                 try { more = stages.MoveNext(); }
-                catch (Exception ex) { Debug.LogError("OFFLINE NATIVE: engine preparation failed: " + ex); yield break; }
+                catch (Exception ex)
+                {
+                    Debug.LogError("OFFLINE NATIVE: engine preparation failed: " + ex);
+                    nativeHost.StartCoroutine(OfflineRulesFile.ShowProblem());
+                    yield break;
+                }
                 if (!more) break;
                 yield return stages.Current;
             }
@@ -327,9 +345,17 @@ namespace OfflineEngine
             SPTESL.AvatarData fallback = SPTESL.GameManager.Instance.Config.AvatarCollection.Avatars.Find(delegate(SPTESL.AvatarData a) { return a != null && a.ResourceId.Id == fallbackId; });
             OfflineGraphics.Timed("OfflineLocalServices.PublishDefaultAvatar", delegate { OfflineLocalServices.PublishDefaultAvatar(fallback == null ? (names.Count > 0 ? names[0] : "") : fallback.ResourceId.UniqueName); });
             OfflineGraphics.Timed("OfflineLocalServices.PublishAvatars", delegate { OfflineLocalServices.PublishAvatars(names.ToArray()); });
+            OfflineGraphics.Timed("OfflineCollectionStats.Publish", delegate { OfflineCollectionStats.Publish(SPTESL.GameManager.Instance.Config); });
             // The client may have fetched before config loaded; refresh through its own path.
             ServicesManager services = Pixelplacement.Singleton<ServicesManager>.Instance;
             if (services != null && services.GenericInventory != null) services.GenericInventory.Refresh();
+            if (services != null && services.Profile != null) services.Profile.Refresh(delegate {
+                // What Profile > Collection shows (issue #3): the client's own copy of the refreshed profile.
+                SparkleServices.Profile.ProfileStruct shown = services.Profile.ProfileDescription;
+                List<SparkleServices.Profile.CollectionStat> stats = shown == null ? null : shown.collectionStats;
+                SparkleServices.Profile.CollectionStat core = stats == null ? null : stats.Find(delegate(SparkleServices.Profile.CollectionStat x) { return x.collectionTypeName == "0_Core" && x.rarity == "Common"; });
+                Debug.Log("OFFLINE PROFILE: client collection stats " + (stats == null ? 0 : stats.Count) + (core == null ? "" : ", Core common " + core.numTypesOwned + "/" + core.numTypes));
+            });
             OfflineGraphics.Timed("OfflineCampaignService.PublishContent", delegate { OfflineCampaignService.PublishContent(SPTESL.GameManager.Instance.Config.Campaigns); });
             OfflineGraphics.Timed("OfflineCampaignService.DumpContent", delegate { OfflineCampaignService.DumpContent(Path.Combine(exportDirectory, "native-campaign-content.tsv")); });
             SPTESL.Scenario puzzle = SPTESL.GameManager.Instance.Config.Scenarios.Find(delegate(SPTESL.Scenario x) { return x.ResourceId.UniqueName == "PUZ_Caius_RedoranInitiation"; });
@@ -357,7 +383,16 @@ namespace OfflineEngine
         // Story reward diagnostics (ENG-1): --tesl-offline-story-jump=<chapterEventId>[:master] completes every story event
         // before that one (first choices taken) once the main menu shows, so the coin map plays it next; with
         // --tesl-offline-diagnostic-autowin the human wins each match at its first decision (the offline Win cheat).
-        private static int StoryJumpEvent; private static bool StoryJumpMaster, AutoWinDiagnostic;
+        private static int StoryJumpEvent; private static bool StoryJumpMaster, AutoWinDiagnostic, NoStepFrames;
+        // a story's last battle: the diagnostic ends once it was won and its ending played (the next match would be a replay)
+        private static string StopAfterWin;
+        // reward-screen frames only (Reddit report: a story reward card drawn behind the map); capped to stay clear of the capture crash
+        // ENG-24: the attack diagnostic attacks an enemy creature that a WhenCardAttacks trigger destroys before the strike
+        private static bool CancelAttackDiagnostic;
+        // ENG-25 (GitHub tesl-everlasting#4): at the human's first decision, Drain Blood (in hand, as in the Telvanni puzzle) is played,
+        // a creature sacrificed to its Betray, and the free replay sent, each as the client sends it; frames and commands logged.
+        private static bool BetrayDiagnostic, betrayDone; private static int BetrayCardId = 6794648; // Drain Blood; =<id> picks another Betray card in hand
+        private static bool RewardFrames; private static int rewardCaptures; private static bool afterReward; private static string lastRewardSignature;
         private static bool choiceHidden = true;
         // --tesl-offline-diagnostic-minutes=N: a long hidden run (a whole story): N minutes and 30 screens a minute.
         private static float DiagnosticSeconds = 1500f; private static int DiagnosticSteps = 400;
@@ -397,6 +432,21 @@ namespace OfflineEngine
                     int.TryParse(p[0], out StoryJumpEvent); StoryJumpMaster = p.Length > 1 && p[1] == "master";
                 }
                 if (arg == "--tesl-offline-diagnostic-autowin") AutoWinDiagnostic = true;
+                // long story runs: no per-step frames (texts.tsv still records every screen); targeted captures still run
+                if (arg == "--tesl-offline-diagnostic-no-step-frames") NoStepFrames = true;
+                if (arg == "--tesl-offline-diagnostic-reward-frames") RewardFrames = true;
+                if (arg == "--tesl-offline-diagnostic-cancel-attack") CancelAttackDiagnostic = true;
+                if (arg == "--tesl-offline-diagnostic-betray") BetrayDiagnostic = true;
+                if (arg.StartsWith("--tesl-offline-diagnostic-script=", StringComparison.Ordinal)) OfflineScriptDiagnostic.ScriptPath = arg.Substring("--tesl-offline-diagnostic-script=".Length);
+                if (arg.StartsWith("--tesl-offline-diagnostic-betray=", StringComparison.Ordinal)) { BetrayDiagnostic = true; BetrayCardId = int.Parse(arg.Substring(33)); }
+                if (arg.StartsWith("--tesl-offline-diagnostic-stop-after-win=", StringComparison.Ordinal)) StopAfterWin = arg.Substring("--tesl-offline-diagnostic-stop-after-win=".Length);
+                // dev copies only (TESL_INSTANCE): crash the process on purpose, to check that no crash dialog appears
+                if (arg == "--tesl-offline-diagnostic-force-crash" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TESL_INSTANCE")))
+                {
+                    System.Reflection.MethodInfo crash = typeof(Application).GetMethod("ForceCrash", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                    Debug.Log("OFFLINE NATIVE: forced crash requested (" + (crash == null ? "no Application.ForceCrash" : crash.ToString()) + ")");
+                    if (crash != null) crash.Invoke(null, new object[] { 0 });
+                }
                 int minutes;
                 if (arg.StartsWith("--tesl-offline-diagnostic-minutes=", StringComparison.Ordinal) && int.TryParse(arg.Substring("--tesl-offline-diagnostic-minutes=".Length), out minutes) && minutes > 0)
                 { DiagnosticSeconds = minutes * 60f; DiagnosticSteps = minutes * 30; MaxStoryMatches = 1000; }
@@ -454,6 +504,12 @@ namespace OfflineEngine
                     MenuLabels = new string[] { "PLAY", "SOLO PLAY", "PRACTICE", "NOVICE" };
                     MenuButtonNames = new string[0];
                     ChoiceDiagnostic = true; ChoiceCardId = 1106955994;
+                }
+                if (arg == "--tesl-offline-native-menu=summon-target-housecarl")
+                {   // Nexus report on 1.0.6 (2026-11-28): Loyal Housecarl's buff applied but she never reached the board
+                    MenuLabels = new string[] { "PLAY", "SOLO PLAY", "PRACTICE", "NOVICE" };
+                    MenuButtonNames = new string[0];
+                    ChoiceDiagnostic = true; ChoiceCardId = 207833797;
                 }
                 if (arg == "--tesl-offline-native-menu=choices-camel")
                 {
@@ -614,6 +670,15 @@ namespace OfflineEngine
                     MenuLabels = new string[] { "STORE", arg.EndsWith("special") ? "SPECIAL OFFERS" : "STORIES" };
                     MenuButtonNames = new string[0];
                 }
+                if (arg == "--tesl-offline-native-menu=profile-collection")
+                {   // Main menu -> Profile -> Collection (per-set and per-rarity owned percentages, GitHub issue #3)
+                    MenuLabels = new string[0];
+                    MenuButtonNames = new string[0];
+                    OneShotState = "MainMenu";
+                    OneShot = delegate {
+                        Pixelplacement.Singleton<MainMenuNavManager>.Instance.SetMajorNavigable(MainMenuNavData.Id.Profile, MainMenuNavData.Id.Profile_Collection, MainMenuNavData.SlideStyle.Normal);
+                    };
+                }
                 if (arg == "--tesl-offline-native-menu=profile")
                 {
                     // Main menu -> Profile -> Overview (arena rank items, ranked widgets) through client navigation.
@@ -711,11 +776,13 @@ namespace OfflineEngine
                     MenuLabels = new string[] { "PLAY", "SOLO PLAY", "STORIES", "THE FORGOTTEN HERO", "CHOOSE",
                         "STORE", "PACKS", "CORE SET", "CORE SET PACK", "OPEN", "OPEN PACKS", "DONE", "BACK" };
                     MenuButtonNames = new string[] { "Btn_Buy", "Item_Currency_Packs" };
+                    if (StopAfterWin == null) StopAfterWin = "TFH_Act3_Chapter20";
                 }
                 if (arg == "--tesl-offline-native-menu=story")
                 {
                     MenuLabels = new string[] { "PLAY", "SOLO PLAY", "STORIES", "THE FORGOTTEN HERO", "CHOOSE" };
                     MenuButtonNames = new string[0];
+                    if (StopAfterWin == null) StopAfterWin = "TFH_Act3_Chapter20";
                 }
             }
             // --tesl-offline-story-choice=<LABEL>[;<LABEL>]: story choice buttons to press (e.g. KILL), after the menu's own labels
@@ -740,6 +807,12 @@ namespace OfflineEngine
             }
         }
 
+        private static bool AnyActive<T>() where T : MonoBehaviour
+        {
+            foreach (T x in UnityEngine.Object.FindObjectsOfType<T>()) if (x != null && x.isActiveAndEnabled) return true;
+            return false;
+        }
+
         private static IEnumerator Diagnose()
         {
             string prefix = Path.Combine(exportDirectory, "native-boot-");
@@ -755,6 +828,11 @@ namespace OfflineEngine
                 bool inMatch = sim != null && sim.Players.Count == 2 && sim._gameState != null && sim._gameState.GamePhase == SPTESL.GamePhase.MainLoop;
                 yield return new WaitForSeconds(inMatch ? 2f : 3f);
                 OfflineGraphics.Mark("diag-step");
+                if (inMatch && StopAfterWin != null && OfflineNativeMatch.ResultHistory.Contains(StopAfterWin + "=Win;"))
+                {   // the finale was won and its ending shown; the driver pressed PLAY on the finished story again
+                    Debug.Log("OFFLINE NATIVE: " + StopAfterWin + " was won; stopping before a replay.");
+                    break;
+                }
                 if (inMatch) { yield return PaceHumanSeat(sim, parity, start); File.WriteAllText(prefix + "parity.tsv", parity.ToString()); }
                 // Plays the first-run story chain; stops 150 s after the last result with no new match.
                 if (OfflineNativeMatch.ResultsRecorded != results) { results = OfflineNativeMatch.ResultsRecorded; resultAt = Time.realtimeSinceStartup; }
@@ -765,10 +843,27 @@ namespace OfflineEngine
                 string state = CurrentState();
                 // countdown clocks (an event's "31:29:54") tick every second; a screen counts as settled without them
                 string signature = state + "|" + System.Text.RegularExpressions.Regex.Replace(string.Join("|", visible.ToArray()), @"\b\d+:\d\d(:\d\d)?\b", "#");
+                if (RewardFrames && rewardCaptures < 24)
+                {
+                    bool reward = AnyActive<ChapterEventRewardsWin>() || AnyActive<Rewards3d>();
+                    if (reward && signature != lastRewardSignature)
+                    {
+                        lastRewardSignature = signature; afterReward = true; rewardCaptures++;
+                        yield return new WaitForSeconds(1.5f); yield return new WaitForEndOfFrame();
+                        OfflineStoryDiagnostic.Capture(prefix + "reward-" + rewardCaptures.ToString("00") + "-" + (AnyActive<ChapterEventRewardsWin>() ? "map" : "scroll") + ".png");
+                        Debug.Log("OFFLINE NATIVE: reward frame " + rewardCaptures + " at step " + step + " (" + state + ")");
+                    }
+                    else if (!reward && afterReward)
+                    {
+                        afterReward = false; rewardCaptures++;
+                        yield return new WaitForEndOfFrame();
+                        OfflineStoryDiagnostic.Capture(prefix + "reward-" + rewardCaptures.ToString("00") + "-after.png");
+                    }
+                }
                 if (signature == last)
                 {
                     // Seeded menu runs: also keep a settled frame of a screen that stopped changing.
-                    if (seed != null && !settledCaptured) { settledCaptured = true; yield return new WaitForEndOfFrame(); OfflineStoryDiagnostic.Capture(prefix + "step" + step.ToString("00") + "-settled.png"); }
+                    if (seed != null && !settledCaptured && !NoStepFrames) { settledCaptured = true; yield return new WaitForEndOfFrame(); OfflineStoryDiagnostic.Capture(prefix + "step" + step.ToString("00") + "-settled.png"); }
                     PressDialogButton(texts, step); continue;
                 }
                 settledCaptured = false;
@@ -786,8 +881,9 @@ namespace OfflineEngine
                                 .Append(button.name).Append(" = ").AppendLine(OfflineStoryDiagnostic.Label(button));
                 File.WriteAllText(prefix + "texts.tsv", texts.ToString());
                 yield return new WaitForEndOfFrame();
-                OfflineStoryDiagnostic.Capture(prefix + "step" + step.ToString("00") + ".png");
+                if (!NoStepFrames) OfflineStoryDiagnostic.Capture(prefix + "step" + step.ToString("00") + ".png");
             }
+            while (OfflineDeckGauntlet.Running) yield return new WaitForSeconds(5f); // it ends its own process; these limits cut it off at 300 s
             File.WriteAllText(prefix + "texts.tsv", texts.ToString());
             File.WriteAllText(prefix + "parity.tsv", parity.ToString());
             File.WriteAllText(prefix + "match.tsv", "field\tvalue\nscenario\t" + OfflineNativeMatch.CurrentScenarioName + "\nchapter_event\t"
@@ -836,7 +932,9 @@ namespace OfflineEngine
 
         private static IEnumerator PlayChoiceCard(SPTESL.Simulation sim, SPTESL.PlayerState human, StringBuilder parity)
         {
-            if (ChoiceCardId == 1106955994) yield return DrawAndPlay(sim, human, 620729069, parity);   // a friendly creature to target first
+            // a friendly creature to target first; for Housecarl a Charge creature, which then attacks once (single-lunge frames)
+            int friendlyId = ChoiceCardId == 207833797 ? ChargeCreatureId() : 620729069;
+            if (ChoiceCardId == 1106955994 || ChoiceCardId == 207833797) yield return DrawAndPlay(sim, human, friendlyId, parity);
             SPTESL.TurnState t = sim._turnStateStack.Peek();
             int seat = t.ActivePlayerIndex;
             SPTESL.ServerEffectUtilities.TriggerGameState gs = DecisionRestoration.State(sim, t);
@@ -893,8 +991,228 @@ namespace OfflineEngine
                 yield return new WaitForSeconds(5f);
                 OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "choice-after.png");
                 log += " hand " + hand + "->" + sim.CardCatalog.FindCardCount(SPTESL.GameZoneName.Hand, human.NetId) + " exploreZone=" + card.CurrentGameZoneName;
+                if (ChoiceCardId == 207833797) { StringBuilder attack = new StringBuilder(); yield return AttackOnce(sim, human, friendlyId, attack); log += attack.ToString(); }
             }
             parity.Append("-\tchoices\t-\t").Append(log).Append("\t\n");
+        }
+
+        private static string DescribeCommands(SPTESL.Simulation sim)
+        {
+            SPTESL.TurnState t = sim._turnStateStack.Peek();
+            if (t.CurrentCommandItem == null) return "no-commands seq=" + (t.CurrentSequence != null) + " stack=" + sim._turnStateStack.Count;
+            CcgRpc.CardCommandList list = t.CurrentCommandItem.CommandList;
+            StringBuilder b = new StringBuilder("list=" + list.ListUid + " must=" + list.MustSelectCommand + " seq=" + (t.CurrentSequence != null) + " stack=" + sim._turnStateStack.Count + " n=" + list.ValidCommands.Count);
+            foreach (CcgRpc.CardCommandState c in list.ValidCommands)
+            {
+                SPTESL.ServerCard sc = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(c.CardNetUid));
+                b.Append(" [").Append(sc == null ? c.CardNetUid.ToString() : sc.GetCardName() + "@" + sc.CurrentGameZoneName).Append(" mask=").Append(c.ValidCardCommandMask)
+                    .Append(" play=").Append(c.PlayTargets.Count).Append(" abil=").Append(c.ActiveAbilityTargets.Count).Append(" prompt=").Append(c.TargetingPromptLocKey).Append("]");
+            }
+            return b.ToString();
+        }
+
+        // History items sent to the human (from index `from`) that carry the card, with the zones they put it in.
+        private static string DescribeHistory(SPTESL.Simulation sim, int seat, int netUid, ref int from)
+        {
+            List<CcgRpc.HistoryItem> queue = new List<CcgRpc.HistoryItem>(sim.HistoryLog.GenerateFullReplayForPlayer(sim.PlayerServiceClients[seat], SPTESL.HistoryLog.FullGameStateSendRule.Exclude).Queue);
+            StringBuilder b = new StringBuilder();
+            for (int i = Math.Max(0, from); i < queue.Count; i++)
+            {
+                CcgRpc.HistoryItem h = queue[i];
+                string zones = "";
+                foreach (CcgRpc.HistoryCard c in h.AffectedCardsArray) if (c.CardNetUid == netUid) zones += (SPTESL.GameZoneName)c.CurrentPosition.GameZoneName + ",";
+                bool header = h.Type.ToString().StartsWith("Event", StringComparison.Ordinal) || h.Type == CcgRpc.HistoryType.EventFooter || h.Type == CcgRpc.HistoryType.CardCommandList;
+                if (header || zones.Length > 0 || h.ActorCardNetUid == netUid) b.Append(h.Type).Append(zones.Length > 0 ? "(" + zones.TrimEnd(',') + ")" : "").Append(' ');
+            }
+            from = queue.Count;
+            return b.ToString();
+        }
+
+        private static CcgRpc.CardCommandState FirstCommand(SPTESL.TurnState t, Predicate<CcgRpc.CardCommandState> match)
+        {
+            if (t.CurrentCommandItem != null) foreach (CcgRpc.CardCommandState c in t.CurrentCommandItem.CommandList.ValidCommands) if (match(c)) return c;
+            return null;
+        }
+
+        private static IEnumerator BetrayOnce(SPTESL.Simulation sim, SPTESL.PlayerState human, StringBuilder parity)
+        {
+            int DrainBlood = BetrayCardId;
+            int seat = sim.Players.IndexOf(human);
+            StringBuilder log = new StringBuilder("scenario=" + OfflineNativeMatch.CurrentScenarioName);
+            // the puzzle's intro ("Win this turn." / OK) is up first: press its OK as a player does, then let the board settle
+            for (int wait = 0; wait < 40; wait++)
+            {
+                yield return new WaitForSeconds(1f);
+                UnityEngine.UI.Button ok = null;
+                foreach (UnityEngine.UI.Button button in UnityEngine.Object.FindObjectsOfType<UnityEngine.UI.Button>())
+                    if (button.isActiveAndEnabled && button.interactable && OfflineStoryDiagnostic.Label(button) == "OK") ok = button;
+                if (ok != null) { log.Append(" introOk@").Append(wait); ok.onClick.Invoke(); yield return new WaitForSeconds(2f); }
+                else if (wait >= 8) break;
+            }
+            yield return new WaitForSeconds(3f);
+            SPTESL.ServerCard spell = sim.CardCatalog.FindCardInDynamicZone(delegate(SPTESL.ServerCard c) { return c.CardId == DrainBlood; }, human.NetId, SPTESL.GameZoneName.Hand);
+            if (spell == null) { parity.Append("-\tbetray\t-\tno Drain Blood in hand\t\n"); yield break; }
+            int seen = 0;
+            DescribeHistory(sim, seat, spell.NetUid.Id, ref seen);
+            OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "betray-0-start.png");
+            log.Append(" | start ").Append(DescribeCommands(sim));
+            CcgRpc.CardCommandList list = sim._turnStateStack.Peek().CurrentCommandItem.CommandList;
+            CcgRpc.CardCommandState play = null;
+            foreach (CcgRpc.CardCommandState c in list.ValidCommands) if (c.CardNetUid == spell.NetUid.Id && (c.ValidCardCommandMask & 15) != 0) play = c;
+            if (play == null) { parity.Append("-\tbetray\t-\t").Append(log).Append(" Drain Blood not playable\t\n"); yield break; }
+            // the first enemy creature it may target (the puzzle's), as the client sends a targeted action: target, its lane, position 0
+            int target = play.PlayTargets.Count > 0 ? play.PlayTargets[0] : SPTESL.CardNetUid.GetInvalid().Id;
+            foreach (int uid in play.PlayTargets)
+            {
+                SPTESL.ServerCard sc = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(uid));
+                if (sc != null && sc.OwnerNetId != human.NetId && sc.CurrentGameZoneName == SPTESL.GameZoneName.CreatureBoard) { target = uid; break; }
+            }
+            SPTESL.ServerCard first = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(target));
+            log.Append(" | play at ").Append(first == null ? "?" : first.GetCardName() + " hp" + first.CurrentHealth);
+            sim.PlayerServiceClients[seat]._decisionMessages.Enqueue(new CcgRpc.Decision { Type = CcgRpc.DecisionType.Play, CommandUid = list.ListUid, ActorCardNetUid = spell.NetUid.Id,
+                TargetCardNetUid = target, LaneIndex = first == null ? 0 : first.CurrentLaneIndex, PositionIndex = 0 });
+            yield return new WaitForSeconds(6f);
+            OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "betray-1-offer.png");
+            File.WriteAllText(CheatCapturePrefix + "betray-1-texts.tsv", string.Join("\n", OfflineStoryDiagnostic.VisibleTexts().ToArray()));
+            log.Append(" | offer ").Append(DescribeCommands(sim)).Append(" spell@").Append(spell.CurrentGameZoneName).Append(" history: ").Append(DescribeHistory(sim, seat, spell.NetUid.Id, ref seen));
+            SPTESL.TurnState t = sim._turnStateStack.Peek();
+            CcgRpc.CardCommandState offer = t.CurrentCommandItem == null ? null : FirstCommand(t, delegate(CcgRpc.CardCommandState c) { return (c.ValidCardCommandMask & (int)SPTESL.CardCommand.BetrayChoice) != 0; });
+            if (offer == null || offer.ActiveAbilityTargets.Count == 0) { parity.Append("-\tbetray\t-\t").Append(log).Append(" no Betray offer\t\n"); yield break; }
+            // GameNetworkManager.BetrayChoice: the action as actor, the sacrifice in DiscardCardNetUids
+            CcgRpc.Decision betray = new CcgRpc.Decision { Type = CcgRpc.DecisionType.Betray, CommandUid = t.CurrentCommandItem.CommandList.ListUid, ActorCardNetUid = offer.CardNetUid };
+            betray.DiscardCardNetUids.Add(offer.ActiveAbilityTargets[0]);
+            SPTESL.ServerCard fodder = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(offer.ActiveAbilityTargets[0]));
+            log.Append(" | sacrifice ").Append(fodder == null ? "?" : fodder.GetCardName());
+            sim.PlayerServiceClients[seat]._decisionMessages.Enqueue(betray);
+            for (int f = 0; f < 8; f++) { yield return new WaitForSeconds(0.5f); OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "betray-2-burst-" + f + ".png"); }
+            yield return new WaitForSeconds(3f);
+            OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "betray-2-replay.png");
+            File.WriteAllText(CheatCapturePrefix + "betray-2-texts.tsv", string.Join("\n", OfflineStoryDiagnostic.VisibleTexts().ToArray()));
+            log.Append(" | replay ").Append(DescribeCommands(sim)).Append(" spell@").Append(spell.CurrentGameZoneName).Append(" history: ").Append(DescribeHistory(sim, seat, spell.NetUid.Id, ref seen));
+            t = sim._turnStateStack.Peek();
+            CcgRpc.CardCommandState replay = t.CurrentCommandItem == null ? null : FirstCommand(t, delegate(CcgRpc.CardCommandState c) { return c.CardNetUid == spell.NetUid.Id; });
+            if (replay != null)
+            {
+                int again = replay.PlayTargets.Count > 0 ? replay.PlayTargets[0] : SPTESL.CardNetUid.GetInvalid().Id;
+                foreach (int uid in replay.PlayTargets)
+                {
+                    SPTESL.ServerCard sc = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(uid));
+                    if (sc != null && sc.OwnerNetId != human.NetId && sc.CurrentGameZoneName == SPTESL.GameZoneName.CreatureBoard) { again = uid; break; }
+                }
+                SPTESL.ServerCard second = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(again));
+                log.Append(" | replay at ").Append(second == null ? "?" : second.GetCardName());
+                sim.PlayerServiceClients[seat]._decisionMessages.Enqueue(new CcgRpc.Decision { Type = CcgRpc.DecisionType.Play, CommandUid = t.CurrentCommandItem.CommandList.ListUid,
+                    ActorCardNetUid = spell.NetUid.Id, TargetCardNetUid = again, LaneIndex = second == null ? 0 : second.CurrentLaneIndex, PositionIndex = 0 });
+                yield return new WaitForSeconds(6f);
+                OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "betray-3-after.png");
+                log.Append(" | after ").Append(DescribeCommands(sim)).Append(" spell@").Append(spell.CurrentGameZoneName).Append(" history: ").Append(DescribeHistory(sim, seat, spell.NetUid.Id, ref seen));
+            }
+            else log.Append(" | no replay command");
+            Debug.Log("OFFLINE NATIVE BETRAY: " + log);
+            parity.Append("-\tbetray\t-\t").Append(log).Append("\t\n");
+        }
+
+        private static bool CardHasCharge(SPTESL.Card c)
+        {
+            SPTESL.Attribute a = c.EntityAttributes.Find(delegate(SPTESL.Attribute x) { return x.Name == SPTESL.AttributeType.Charge; });
+            return a is SPTESL.BoolAttribute ? ((SPTESL.BoolAttribute)a).Value : a is SPTESL.IntAttribute && ((SPTESL.IntAttribute)a).Value > 0;
+        }
+
+        private static int ChargeCreatureId()
+        {
+            // the first collectible creature that has Charge itself (so it can attack the turn it is played)
+            foreach (SPTESL.CardSet set in SPTESL.GameManager.Instance.Config.CardCollection)
+                foreach (SPTESL.Card c in set.Cards)
+                    if (c != null && c.Production && c.Definition == "Creature" && CardHasCharge(c))
+                    {
+                        Debug.Log("OFFLINE NATIVE: attack diagnostic uses Charge creature " + c.Name + " (" + c.ResourceId.Id + ")");
+                        return c.ResourceId.Id;
+                    }
+            return 620729069;
+        }
+
+        // Diagnostic: the human's creature attacks the enemy avatar once through the decision channel; a burst of frames shows the
+        // lunge, and the sent history is checked for exactly one attack item (DO_ATTACK or END_ATTACK) for that attacker.
+        private static IEnumerator AttackOnce(SPTESL.Simulation sim, SPTESL.PlayerState human, int attackerId, StringBuilder log)
+        {
+            yield return new WaitForSeconds(2f);
+            SPTESL.TurnState t = sim._turnStateStack.Peek();
+            if (t.CurrentCommandItem == null) { log.Append(" attack=no-commands"); yield break; }
+            SPTESL.ServerCard victim = null;
+            if (CancelAttackDiagnostic)
+            {   // an enemy creature in the attacker's lane, and a trigger on the attacker that destroys its target when it attacks
+                SPTESL.ServerCard source = sim.CardCatalog.FindCardInDynamicZone(delegate(SPTESL.ServerCard c) { return c.CardId == attackerId; }, human.NetId, SPTESL.GameZoneName.CreatureBoard);
+                if (source == null) { log.Append(" attack=no-attacker"); yield break; }
+                int seat = sim.Players.IndexOf(human);
+                SPTESL.ServerEffectUtilities.TriggerGameState gs = DecisionRestoration.State(sim, t);
+                sim.HistoryLog.StartEvent(CcgRpc.HistoryType.EventTrigger, human.NetId, SPTESL.CardNetUid.GetInvalid(), SPTESL.CardNetUid.GetInvalid(), -1);
+                // CreateToken, not CreateCard: only this one tells the client about the creature
+                SPTESL.GameZone.Position place = sim.CardCatalog.FindInsertionPosition(sim.Players[1 - seat].NetId, SPTESL.GameZoneName.CreatureBoard, source.CurrentLaneIndex, SPTESL.CardInsertionType.Bottom);
+                try
+                {
+                    List<SPTESL.ServerCard> made = SPTESL.PlayerActions.CreateToken.StaticExecute(gs, null, SPTESL.GameManager.Instance.GetCard(620729069), false,
+                        SPTESL.GameZoneType.Board, place, sim.Players[1 - seat].NetId, 1, -1, null);
+                    victim = made != null && made.Count == 1 ? made[0] : null;
+                }
+                finally { sim.HistoryLog.EndEvent(); }
+                if (victim == null) { log.Append(" attack=no-victim"); yield break; }
+                sim.SendSequenceHistoryToClients();
+                SPTESL.TriggeredEffect trigger = new SPTESL.TriggeredEffect { TriggerType = SPTESL.EffectTriggerType.WhenCardAttacks,
+                    SortOrder = SPTESL.TriggerSortOrder.EndOfActiveQueue, ClientTargetingType = SPTESL.PlayTargetingType.NoTarget, EffectGroup = new SPTESL.EffectGroup() };
+                trigger.TriggerCardRequirements.Add(new SPTESL.CardRequirements.EventRoleRequirement { LhsCard = SPTESL.CardRole.Inciter,
+                    Conditional = new SPTESL.CardConditionals.CardRoleType { Check = SPTESL.CardConditionals.CardRoleType.Requirement.Is, Role = SPTESL.CardRole.Self } });
+                SPTESL.CardEffectAction destroy = new SPTESL.CardEffectAction { Action = new SPTESL.CardActions.Destroy { Sacrifice = false } };
+                destroy.Selectors.Add(new SPTESL.CardConditionals.CardRoleType { Check = SPTESL.CardConditionals.CardRoleType.Requirement.Is, Role = SPTESL.CardRole.EventTarget });
+                SPTESL.Effect effect = new SPTESL.Effect(); effect.CardActions.Add(destroy); trigger.EffectGroup.Effects.Add(effect);
+                source.TriggeredEffects.Add(trigger);
+                t.CurrentCommandItem = sim.CardCatalog.GenerateCardCommandItem(human, sim.Players[1 - seat], sim.Players);
+                yield return new WaitForSeconds(2f);
+            }
+            CcgRpc.CardCommandList list = t.CurrentCommandItem.CommandList;
+            CcgRpc.CardCommandState command = null; SPTESL.ServerCard attacker = null;
+            foreach (CcgRpc.CardCommandState c in list.ValidCommands)
+            {
+                SPTESL.ServerCard sc = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(c.CardNetUid));
+                if (sc != null && sc.CardId == attackerId && (c.ValidCardCommandMask & (int)SPTESL.CardCommand.Attack) != 0 && c.AttackTargets.Count > 0) { command = c; attacker = sc; }
+            }
+            if (command == null)
+            {
+                log.Append(" attack=not-offered");
+                foreach (CcgRpc.CardCommandState c in list.ValidCommands)
+                {
+                    SPTESL.ServerCard sc = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(c.CardNetUid));
+                    if (sc != null && sc.CardId == attackerId) log.Append(" mask=").Append(c.ValidCardCommandMask).Append(" targets=").Append(c.AttackTargets.Count).Append(" zone=").Append(sc.CurrentGameZoneName);
+                }
+                yield break;
+            }
+            if (victim != null && !command.AttackTargets.Contains(victim.NetUid.Id))
+            {
+                log.Append(" attack=victim-not-a-target victim=").Append(victim.NetUid.Id).Append(" targets=");
+                foreach (int uid in command.AttackTargets) log.Append(uid).Append(',');
+                yield break;
+            }
+            int target = command.AttackTargets[0];
+            foreach (int uid in command.AttackTargets)
+            {
+                SPTESL.ServerCard sc = sim.CardCatalog.FindDynamicCard(new SPTESL.CardNetUid(uid));
+                if (sc != null && (victim != null ? sc == victim : sc.CurrentGameZoneName == SPTESL.GameZoneName.AvatarBoard)) target = uid;
+            }
+            sim.PlayerServiceClients[t.ActivePlayerIndex]._decisionMessages.Enqueue(new CcgRpc.Decision { Type = CcgRpc.DecisionType.Attack, CommandUid = list.ListUid,
+                ActorCardNetUid = attacker.NetUid.Id, TargetCardNetUid = target });
+            for (int f = 0; f < 24; f++) { yield return new WaitForSeconds(0.1f); OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "attack-burst-" + f.ToString("00") + ".png"); }
+            yield return new WaitForSeconds(2f);
+            OfflineStoryDiagnostic.Capture(CheatCapturePrefix + "attack-after.png");
+            int prep = 0, strike = 0, end = 0, cancelled = 0;
+            foreach (CcgRpc.HistoryItem h in sim.HistoryLog.GenerateFullReplayForPlayer(sim.PlayerServiceClients[t.ActivePlayerIndex], SPTESL.HistoryLog.FullGameStateSendRule.Exclude).Queue)
+            {
+                if (h.ActorCardNetUid != attacker.NetUid.Id) continue;
+                if (h.Type == CcgRpc.HistoryType.ActionPrepAttack) prep++;
+                if (h.Type == CcgRpc.HistoryType.ActionDoAttack) strike++;
+                if (h.Type == CcgRpc.HistoryType.ActionEndAttack) end++;
+                if (h.Type == CcgRpc.HistoryType.ActionCancelAttack) cancelled++;
+            }
+            log.Append(" attack=").Append(attacker.GetCardName()).Append(" target=").Append(target).Append(" prep=").Append(prep).Append(" do=").Append(strike).Append(" end=").Append(end)
+                .Append(" cancel=").Append(cancelled).Append(victim != null ? " victim=" + victim.GetCardName() + " victimZone=" + victim.CurrentGameZoneName : "");
         }
         // Diagnostic: the human's rune breaks on the AI's turn with a Prophecy on top of the deck. The client must show its
         // Prophecy window (frames + texts), and the free play must resolve and hand the turn back to the AI.
@@ -969,6 +1287,14 @@ namespace OfflineEngine
                     yield return HumanProphecy(sim, human, parity);
                     yield break;
                 }
+            }
+            if (OfflineScriptDiagnostic.Ready(sim, human)) { yield return OfflineScriptDiagnostic.Run(sim, human, CheatCapturePrefix); yield break; }
+            if (BetrayDiagnostic && !betrayDone && sim.Players[sim._turnStateStack.Peek().ActivePlayerIndex] == human && sim._turnStateStack.Peek().Phase == SPTESL.TurnPhase.PlayCards
+                && sim._turnStateStack.Peek().CurrentSequence == null && sim._turnStateStack.Peek().CurrentCommandItem != null)
+            {
+                betrayDone = true;
+                yield return BetrayOnce(sim, human, parity);
+                yield break;
             }
             if (ChoiceDiagnostic && !choiceDone && OfflineCheats.Unavailable(sim) == null && sim.Players[sim._turnStateStack.Peek().ActivePlayerIndex] == human)
             {
@@ -1264,9 +1590,12 @@ namespace OfflineEngine
                     foreach (SPTESL.ChapterEvent e in chapter.ChapterEvents)
                     {
                         SparkleServices.Campaign.IUserChapterEventData done = user == null ? null : Array.Find(user.chapterEventData, delegate(SparkleServices.Campaign.IUserChapterEventData x) { return x.chapterEventId == e.ResourceId.Id; });
-                        // Mod stories: every revealed, unfinished event (dialogue too); originals: battle events.
+                        // Mod stories: every revealed, unfinished event (dialogue too); originals: battle events, and dialogue
+                        // events whose requirements are met (Isle of Madness ends each episode with one; hidden ones the
+                        // client presses itself).
                         bool mod = OfflineStories.IsModChapter(chapter.ResourceId.Id);
-                        if (mod ? done == null || done.isComplete : e.GatedScenarios.Count == 0 || (done != null && done.isComplete)) continue;
+                        if (mod ? done == null || done.isComplete : (done != null && done.isComplete)) continue;
+                        if (!mod && e.GatedScenarios.Count == 0 && (e.IsHiddenFromMap || done == null || !DialogueEventOpen(campaignId, e))) continue;
                         lastCoin = Time.realtimeSinceStartup;
                         texts.Append(step).Append("\t-\t(press)\tEVENT COIN ").AppendLine(e.ResourceId.UniqueName);
                         AccessTools.Method(typeof(global::StoryState), "OnEventCoinPressed").Invoke(story, new object[] { e, null });
@@ -1383,7 +1712,7 @@ namespace OfflineEngine
                 // Once the tutorial's pack is open, the store labels are only leftovers of a closing store screen.
                 else if (packDropped && (Array.IndexOf(new string[] { "STORE", "PACKS", "CORE SET", "CORE SET PACK" }, label) >= 0 || Array.IndexOf(MenuButtonNames, button.name) >= 0)) continue;
                 // Whole coin-map story runs choose their episode above (next unfinished one), never the first button found.
-                else if (coinMaps && StoryJumpEvent == 0 && button.name.StartsWith("Item_Chapter_Episode", StringComparison.Ordinal)) continue;
+                else if (coinMaps && StoryJumpEvent == 0 && !StoryWinDiagnostic && button.name.StartsWith("Item_Chapter_Episode", StringComparison.Ordinal)) continue; // mod-story runs press their named episode
                 else if (seed != null && Array.IndexOf(MenuButtonNames, button.name) >= 0) rank = 1;
                 else if (seed != null && Array.IndexOf(MenuLabels, label) >= 0) rank = 2 + MenuLabels.Length - Array.IndexOf(MenuLabels, label);
                 if (rank < bestRank) { best = button; bestLabel = label; bestRank = rank; }

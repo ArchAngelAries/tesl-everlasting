@@ -19,6 +19,7 @@ namespace OfflineEngine
 
         public static void Load(GameConfiguration config, string directory)
         {
+            string specs = OfflineRulesFile.Load();   // first: a missing or wrong file changes nothing
             OfflineMods.RevertChanges(config);   // changed original cards are validated and imported as the originals
             NativeKeywordRules.Validate(config);
             OriginalCardRules.Validate(config);
@@ -44,7 +45,7 @@ namespace OfflineEngine
             OriginalOblivionGateRules.Validate(config);
             // Original graphs decode first: text-compiled cards listed in prefer-original.tsv take the original instead.
             OfflineGraphics.Timed("OriginalGraphRules.Load", delegate { OriginalGraphRules.Load(config, directory); });
-            OfflineGraphics.Timed("OriginalSpecRules.Prepare", delegate { OriginalSpecRules.Prepare(config, directory, delegate(int id) { return OwnedByHandWrittenRules(id) || OriginalGraphRules.Prefers(id); }); });
+            OfflineGraphics.Timed("OriginalSpecRules.Prepare", delegate { OriginalSpecRules.Prepare(config, specs, delegate(int id) { return OwnedByHandWrittenRules(id) || OriginalGraphRules.Prefers(id); }); });
             fsData root = fsJsonParser.Parse(File.ReadAllText(OfflinePaths.DataNear(directory, "rule-bridge.json")));   // data/rule-bridge.json
             Keys(root, "schema", "scope", "source", "cards");
             if (Number(root, "schema") != 1 || String(root, "scope") != "partial-development-rules")

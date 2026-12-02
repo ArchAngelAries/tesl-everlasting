@@ -43,7 +43,25 @@ namespace OfflineEngine
         public static void AfterEquipPlay(ServerEffectUtilities.TriggerGameState gs, ServerCard item, ServerCard wielder, List<PlayerState> players)
         {
             if (item == null || wielder == null || item.TriggeredEffects.Count == 0) return;
-            ServerEffectUtilities.TriggerDirectEffectEventFromCard(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Summon, wielder, players), item);
+            ServerCard self = CopiesWielderKeywords(item) ? item : wielder;
+            ServerEffectUtilities.TriggerDirectEffectEventFromCard(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Summon, self, players), item);
+        }
+
+        // An item that gives its wielder's keywords to others (Mentor's Ring, ENG-43) copies them from the creature "equipped with
+        // Self", so Self must be the item: with the wielder as Self nothing was equipped with it, and nothing was copied.
+        private static bool CopiesWielderKeywords(ServerCard item)
+        {
+            foreach (TriggeredEffect t in item.TriggeredEffects)
+                if (t != null && t.TriggerType == EffectTriggerType.Summon && t.EffectGroup != null)
+                    foreach (Effect e in t.EffectGroup.Effects)
+                        foreach (CardEffectAction a in e.CardActions)
+                        {
+                            CardActions.CopyAllKeywords copy = a.Action as CardActions.CopyAllKeywords;
+                            if (copy != null && copy.CopyFromSelectors.Exists(delegate(ICardConditionalExpression x) {
+                                CardConditionals.IsEquippedWith equipped = x as CardConditionals.IsEquippedWith;
+                                return equipped != null && equipped.Item == CardRole.Self; })) return true;
+                        }
+            return false;
         }
     }
 }

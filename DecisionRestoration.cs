@@ -104,6 +104,7 @@ namespace OfflineEngine
             if (t.CurrentSequence.Stage == 1)
             {
                 RestoreStartTurnMagicka(s, t, p);
+                OfflinePuzzleSetups.OnTurnStart(s, t, p);
                 if (OrdinaryMatchRules.Active) OrdinaryMatchRules.ResetRingForTurn(s, t);
                 else if (TutorialScenarioRules.Active && TutorialScenarioRules.Current.SecondPlayerRing) TutorialScenarioRules.ResetRingForTurn(s, t);
                 else if (StoryScenarioRules.Active) StoryScenarioRules.ResetRingForTurn(s, t);
@@ -290,7 +291,8 @@ namespace OfflineEngine
             if (mobilize && (card.QueryAttribute(AttributeType.Mobilize).Value <= 0 || !OfflineMobilize.LaneTargets(s.CardCatalog, card, p).Contains(d.LaneTarget)))
                 return Reject("4", d);
             bool fromBetray = card.CurrentGameZoneType == GameZoneType.Betray;
-            if (OfflineBetrayRestoration.HasPending(s) != fromBetray) return Reject("5", d);
+            // A Prophecy drawn while a Betray is pending (Blood Sacrament breaks a rune) is played before the Betray goes on.
+            if (card.CurrentGameZoneType != GameZoneType.Prophecy && OfflineBetrayRestoration.HasPending(s) != fromBetray) return Reject("5", d);
             bool free = card.CurrentGameZoneType == GameZoneType.Prophecy || fromBetray;
             int cost = free ? 0 : card.QueryAttribute(AttributeType.ManaCost).Value;
             if (p.QueryAttribute(AttributeType.Mana).Value < cost) return Reject("6", d);
@@ -399,7 +401,7 @@ namespace OfflineEngine
             }
             if (t.CurrentSequence.Stage == 1)
             {
-                if (attacker == null || defender == null || attacker.IsDying() || defender.IsDying() || attacker.AttackWasCancelled) return Simulation.DecisionStatus.Complete;
+                if (attacker == null || defender == null || attacker.IsDying() || defender.IsDying() || attacker.AttackWasCancelled) return CancelAttack(s, attacker, defender);
                 ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardAttacks, attacker, defender, s.Players));
                 ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardDefends, defender, attacker, s.Players));
                 // Let the lifecycle resolve queued attack/defend triggers and their decisions before combat.
@@ -410,12 +412,19 @@ namespace OfflineEngine
             {
                 if (attacker == null || defender == null || attacker.IsDying() || defender.IsDying() || attacker.AttackWasCancelled
                     || attacker.CurrentGameZoneType != GameZoneType.Board || defender.CurrentGameZoneType != GameZoneType.Board)
-                    return Simulation.DecisionStatus.Complete;
-                s.HistoryLog.AddInstant(new HistoryItem { Type = HistoryType.ActionDoAttack, ActorCardNetUid = attacker.NetUid.Id, TargetCardNetUid = defender.NetUid.Id, AssetHash = -1 });
+                    return CancelAttack(s, attacker, defender);
+                // One attack item per resolved attack, before the damage (Reborn captures, 60 of 60 attacks): DO_ATTACK when the
+                // attacker survives (client: lunge, then return), END_ATTACK instead when it dies (lunge only). Never both: the
+                // client's END_ATTACK sequence (SequenceCardFinishAttack) plays the card_attack lunge again, so sending it after
+                // DO_ATTACK made a surviving attacker attack twice on screen (Nexus report on 1.0.6, 2026-11-28). The item is
+                // queued now and retyped after the fight; history is only sent between stages.
+                HistoryItem strike = new HistoryItem { Type = HistoryType.ActionDoAttack, ActorCardNetUid = attacker.NetUid.Id, TargetCardNetUid = defender.NetUid.Id, AssetHash = -1 };
+                s.HistoryLog.AddInstant(strike);
                 // Reconstructed server bookkeeping: no surviving client code records CardJournal.Attacked or raises
                 // EffectTriggerType.Veteran. Record the attack only once it actually resolves (cancelled attacks do not count).
                 attacker.AddToJournal(CardJournal.Attacked);
                 CardActions.Fight.StaticExecute(gs, attacker, new List<ServerCard> { defender }, -1);
+                if (attacker.IsDying() || attacker.CurrentGameZoneType != GameZoneType.Board) strike.Type = HistoryType.ActionEndAttack;
                 // Quest counting for attacks (stripped server attack path; native counting helper).
                 ActiveQuestUtilities.ExecuteCardQuestEvent(QuestGoalType.AttackCount, gs, attacker, defender, 1);
                 if (!defender.HasSubtype(CardSubtype.Avatar) && defender.IsDying()) ActiveQuestUtilities.ExecuteCardQuestEvent(QuestGoalType.AttackAndKilledCount, gs, attacker, defender, 1);
@@ -434,8 +443,19 @@ namespace OfflineEngine
                     ServerEffectUtilities.TriggerDirectEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Veteran, attacker, defender, s.Players));
                     OfflineTitleHooks.Veteran(attacker);
                 }
-                s.HistoryLog.AddInstant(new HistoryItem { Type = HistoryType.ActionEndAttack, ActorCardNetUid = attacker.NetUid.Id, TargetCardNetUid = defender.NetUid.Id, AssetHash = -1 });
             }
+            // No closing END_ATTACK here: this stage only runs after combat, whose DO_ATTACK/END_ATTACK item was already sent.
+            return Simulation.DecisionStatus.Complete;
+        }
+
+        // An attack that was prepared (PREP_ATTACK sent, the client lifted the attacker) but does not resolve: the client's
+        // ACTION_CANCEL_ATTACK (SequenceCardCancelAttack) clears Attacking/Animating so the card settles back (ENG-24, Reddit:
+        // a card stayed floating when its target died before the strike). Never sent for an attack that struck.
+        private static Simulation.DecisionStatus CancelAttack(Simulation s, ServerCard attacker, ServerCard defender)
+        {
+            if (attacker != null)
+                s.HistoryLog.AddInstant(new HistoryItem { Type = HistoryType.ActionCancelAttack, ActorCardNetUid = attacker.NetUid.Id,
+                    TargetCardNetUid = defender == null ? -1 : defender.NetUid.Id, AssetHash = -1 });
             return Simulation.DecisionStatus.Complete;
         }
 
@@ -490,7 +510,7 @@ namespace OfflineEngine
                 PlayerServiceClient client = s.PlayerServiceClients[t.ActivePlayerIndex];
                 decision = client == null ? null : client.PopNextDecision();
             }
-            else decision = StrategicDecisionRestoration.ChooseDecision(s, t.CurrentCommandItem.CommandList);
+            else decision = OfflineAiPolicy.Choose(s, p, t.CurrentCommandItem.CommandList);   // strategic, or a measured baseline (AGT-6)
             if (decision == null) return;
             bool fromClient = p.IsHuman || s._disableAiDecisions;
             if (fromClient) NormalizeInstantPlay(decision, t.CurrentCommandItem.CommandList);
@@ -645,7 +665,8 @@ namespace OfflineEngine
                         PlayerState owner = gs.Players.Find(delegate(PlayerState p) { return p.NetId == card.OwnerNetId; });
                         if (owner != null) owner.ModifyAttribute(AttributeType.CreaturesDeadThisTurn, 1);
                     }
-                    ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardDies, card, card.KilledByCard, gs.Players));
+                    ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardDies, card, card.KilledByCard, gs.Players,
+                        card.Sacrificed ? 1 : 0)); // the original "when you sacrifice" rules (Eager Torturer, The Purification) require the value 1
                     if (!avatar && card.KilledByCard != null) ActiveQuestUtilities.ExecuteCardQuestEvent(QuestGoalType.DestroyCount, gs, card.KilledByCard, card, 1);
                     if (avatar)
                     {

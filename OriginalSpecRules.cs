@@ -7,8 +7,8 @@ using SPTESL;
 
 namespace OfflineEngine
 {
-    // Emits native effect graphs from tools/card_compiler.py output (compiled-card-specs.json), which is parsed from the
-    // exact installed card text. Reconstructed wrappers, not recovered server graphs: every effect runs in intact native
+    // Emits native effect graphs from tools/card_compiler.py output (data/compiled-card-specs.json, read and checked by
+    // OfflineRulesFile), which is parsed from the exact installed card text. Reconstructed wrappers, not recovered server graphs: every effect runs in intact native
     // actions/conditionals already proven by the hand-written batches. A card is emitted only when its installed
     // description equals the spec's raw text and every ability maps onto supported native nodes; otherwise it is skipped
     // with a recorded reason (see spec-emission-report.tsv). Never guesses beyond the compiled spec.
@@ -35,13 +35,12 @@ namespace OfflineEngine
         public static IEnumerable<int> PreparedIds { get { return prepared.Keys; } }
         public static string SkipReason(int id) { string r; return skipped.TryGetValue(id, out r) ? r : null; }
 
-        // Parse and compile into pending graphs without mutating cards. alreadySupported: IDs owned by other rule classes.
-        public static void Prepare(GameConfiguration config, string directory, Predicate<int> alreadyOwned)
+        // Parse and compile into pending graphs without mutating cards. specs: the text of the rules file.
+        // alreadyOwned: IDs owned by other rule classes.
+        public static void Prepare(GameConfiguration config, string specs, Predicate<int> alreadyOwned)
         {
             prepared.Clear(); skipped.Clear();
-            string path = Path.Combine(directory, "compiled-card-specs.json");
-            if (!File.Exists(path)) return;
-            fsData root = fsJsonParser.Parse(File.ReadAllText(path));
+            fsData root = fsJsonParser.Parse(specs);
             foreach (fsData item in root.AsList)
             {
                 Dictionary<string, fsData> d = item.AsDictionary;
@@ -459,8 +458,11 @@ namespace OfflineEngine
                 AttributeName = AttributeNamed(f.Keyword), Is = CardConditionals.AttributeValue.ComparisonType.GreaterThanOrEqualTo, Value = new ConditionalValueData(1) } });
             if (f.CostMin >= 0) te.TriggerCardRequirements.Add(new CardRequirements.AttributeValue { LhsCard = CardRole.Inciter, Conditional = new CardConditionals.AttributeValue {
                 AttributeName = AttributeType.ManaCost, Is = CardConditionals.AttributeValue.ComparisonType.GreaterThanOrEqualTo, Value = new ConditionalValueData(f.CostMin) } });
-            if (f.Lane == "this") te.TriggerCardRequirements.Add(new CardRequirements.SameLaneRequirement { LhsCard = CardRole.Inciter,
-                Conditional = new CardConditionals.InSameLane { Same = CardConditionals.InSameLane.Requirement.Is, OtherCard = CardRole.Self, UseBoardLaneIndex = trigger == "CreatureDies" } });
+            // UseBoardLaneIndex compares the first card's current lane with the other card's last board lane. The check also runs after a
+            // dead creature left the board (its current lane is then 0), so for a death it must be the other card, not the first.
+            bool death = trigger == "CreatureDies";
+            if (f.Lane == "this") te.TriggerCardRequirements.Add(new CardRequirements.SameLaneRequirement { LhsCard = death ? CardRole.Self : CardRole.Inciter,
+                Conditional = new CardConditionals.InSameLane { Same = CardConditionals.InSameLane.Requirement.Is, OtherCard = death ? CardRole.Inciter : CardRole.Self, UseBoardLaneIndex = death } });
         }
         private static CardRequirements.EventRoleRequirement Is(CardRole lhs, CardRole role)
         { return new CardRequirements.EventRoleRequirement { LhsCard = lhs, Conditional = new CardConditionals.CardRoleType { Check = CardConditionals.CardRoleType.Requirement.Is, Role = role } }; }

@@ -30,7 +30,9 @@ namespace OfflineEngine
 
         private static bool IsSelected(ServerEffectUtilities.CardInterruptContext c)
         {
-            return !c.FromRuneBreak && c.RequireProphecyToPlay && !c.PlaySpecificCard && c.SpecificCard == null && c.Selectors != null && c.Selectors.Count > 0;
+            // RequireProphecyToPlay false: a forced, free play of the selected card (Isle of Madness finale: Sheogorath casts
+            // Sheogorath's Wrath). It is offered from the Prophecy zone (no magicka needed there) with Play as the only choice.
+            return !c.FromRuneBreak && !c.PlaySpecificCard && c.SpecificCard == null && c.Selectors != null && c.Selectors.Count > 0;
         }
 
         private static void ValidateContext(Simulation sim, ServerEffectUtilities.CardInterruptContext context)
@@ -124,7 +126,12 @@ namespace OfflineEngine
                 if (!context.FromRuneBreak)
                 {
                     ServerCard pick = Pick(sim, context);
-                    if (pick != null && pick.OwnerNetId == player.NetId)
+                    if (pick != null && pick.OwnerNetId == player.NetId && !context.RequireProphecyToPlay)
+                    {
+                        if (pick.CurrentGameZoneType == GameZoneType.Deck || pick.CurrentGameZoneType == GameZoneType.Hand)
+                            Offer(sim, turn, state, player, pick, context.AssetHash);
+                    }
+                    else if (pick != null && pick.OwnerNetId == player.NetId)
                     {
                         bool prophecy = pick.QueryAttribute(AttributeType.Prophecy).Value > 0;
                         if (pick.CurrentGameZoneType == GameZoneType.Deck && (!prophecy || handCount >= player.FindHandSize()))
@@ -156,10 +163,61 @@ namespace OfflineEngine
             }
             ServerCard offered;
             if (windows.TryGetValue(turn, out offered) && offered.CurrentGameZoneName == GameZoneName.Prophecy)
+            {
                 turn.CurrentCommandItem = sim.CardCatalog.GenerateProphecyCardCommandItem(player, sim.Players[1 - turn.ActivePlayerIndex],
                     sim.Players, offered, true);
+                // Every window needs the cards that can be replaced on a full lane or support board, as an ordinary play does
+                // (ENG-76, ENG-92): without them the client never opens its replace window, and a dropped creature is stuck.
+                sim.CardCatalog.AttachFullLaneCardsToCommandList(player, turn.CurrentCommandItem.CommandList);
+                if (!sequence.CardInterruptContext.FromRuneBreak && !sequence.CardInterruptContext.RequireProphecyToPlay)
+                {
+                    foreach (CardCommandState command in turn.CurrentCommandItem.CommandList.ValidCommands)
+                        command.ValidCardCommandMask &= ~((int)CardCommand.PlayToHand | (int)CardCommand.DeclineToPlay);
+                    // Nothing can be played: the card goes to its owner's hand, and the next forced play can start (ENG-76).
+                    if (!HasLegalPlay(sim, turn.CurrentCommandItem.CommandList, player))
+                    {
+                        turn.CurrentCommandItem = null;
+                        CardActions.ReturnToHand.StaticExecute(state, offered, offered, player, false, ForcedCardGoesOverHandLimit, false,
+                            offered.FindOverrideOrDefaultAssetHash(CardFxAction.ActionMoveCard), false, false);
+                    }
+                }
+            }
             return Simulation.SequenceStatus.Complete;
         }
+
+        // A full hand keeps the card over the limit, as the game's own Prophecy "keep" does (Simulation.ProcessToHand).
+        private const bool ForcedCardGoesOverHandLimit = true;
+
+        // Is there any play of the forced card that the server accepts? It tries every offered target, including ones only a
+        // player's own choice window shows, so a card that can be played never goes to the hand.
+        private static bool HasLegalPlay(Simulation sim, CardCommandList list, PlayerState player)
+        {
+            const int play = (int)CardCommand.PlayToPosition | (int)CardCommand.PlayPositionless | (int)CardCommand.PlayToEquip
+                | (int)CardCommand.PlayToLane | (int)CardCommand.ChooseTarget;
+            foreach (CardCommandState command in list.ValidCommands)
+            {
+                if ((command.ValidCardCommandMask & play) == 0) continue;
+                ServerCard actor = FindCard(sim, command.CardNetUid);
+                if (actor == null) continue;
+                List<int> targets = new List<int>(command.PlayTargets), equips = new List<int>(command.EquipTargets), replaced = new List<int>(list.FullLaneCardUids);
+                targets.Add(0); equips.Add(0); replaced.Add(0);
+                List<BoardLaneTarget> laneTargets = new List<BoardLaneTarget>(command.LaneTargets);
+                laneTargets.Add(BoardLaneTarget.None);
+                foreach (int target in targets) foreach (int equip in equips) foreach (BoardLaneTarget laneTarget in laneTargets)
+                    foreach (int discard in replaced) for (int lane = 0; lane < 2; lane++)
+                    {
+                        Decision decision = new Decision { CommandUid = list.ListUid, Type = CcgRpc.DecisionType.Play, ActorCardNetUid = command.CardNetUid,
+                            TargetCardNetUid = target, EquipCardNetUid = equip, LaneTarget = laneTarget, LaneIndex = lane };
+                        if (discard != 0) decision.DiscardCardNetUids.Add(discard);
+                        if (CommandRestoration.ValidateDecision(decision, list, sim.CardCatalog, player)
+                            && PlayCardHandler.PlayCardIsValid(sim, player, actor, FindCard(sim, target), FindCard(sim, equip), FindCard(sim, discard), decision)) return true;
+                    }
+            }
+            return false;
+        }
+
+        private static ServerCard FindCard(Simulation sim, int uid)
+        { return uid == 0 ? null : sim.CardCatalog.FindDynamicCard(new CardNetUid(uid)); }
 
         // Called only after sequence/effect/discard queues have settled. The
         // parent loop must not pop a prophecy while the human command is pending.

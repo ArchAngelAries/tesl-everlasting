@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Wait for a Run-Audit diagnostic to finish and print a summary (read-only).
-# Usage: bash tools/wait_audit.sh <pid>   (run from .analysis/offline-engine)
+# Usage: bash tools/wait_audit.sh <pid>   (run from the engine checkout)
 # Done = match report and engine results are newer than diagnostic-run.json AND the engine results row count has been stable
 # for 15 s (the file is written incrementally), or the tracked process exited.
 pid="$1"; cd "$(dirname "$0")/.." || exit 1
+# a parallel game instance (TESL_INSTANCE) keeps its run record and exports in instances/<name>
+if [ -n "$TESL_INSTANCE" ]; then cd "instances/$TESL_INSTANCE" || exit 1; fi
 last=-1; stable=0
 for i in $(seq 1 180); do
   if [ exports/original-default-recipe-match.tsv -nt diagnostic-run.json ] && [ exports/engine-test-results.tsv -nt diagnostic-run.json ]; then

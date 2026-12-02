@@ -166,6 +166,15 @@ namespace OfflineEngine
             if ((Array.IndexOf(CardBacks, key) >= 0 || OfflineMods.IsModCardBack(key)) && !d.ownedCardBacks.Contains(key)) d.ownedCardBacks.Add(key);
         }
 
+        // F10 cheat: every title and card back. Returns how many were new.
+        public static int UnlockAll(OfflinePlayerStateData d)
+        {
+            int added = 0;
+            foreach (string key in titleKeys) if (!d.ownedTitles.Contains(key)) { d.ownedTitles.Add(key); added++; }
+            foreach (string key in AllCardBacks()) if (key != DefaultCardBack && !d.ownedCardBacks.Contains(key)) { d.ownedCardBacks.Add(key); added++; }
+            return added;
+        }
+
         // The 72 original keys plus every mod card back (OfflineMods), in that order.
         public static List<string> AllCardBacks()
         {

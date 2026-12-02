@@ -81,7 +81,8 @@ namespace OfflineEngine
                         ServerCard full = g.CreateId(id, GameZoneName.CreatureBoard, 0, g.One);
                         for (int n = 0; n < 3; n++) g.CreateId(Leviathan, GameZoneName.CreatureBoard, 0, g.One);
                         Fire(g, full, OriginalBoardTokenRules.TriggerOf(id));
-                        Require(Count(g, g.One, token, 0) + Count(g, g.One, token, 1) == 0, "Board token entered a full lane: " + id);
+                        int other = OriginalBoardTokenRules.TriggerOf(id) == EffectTriggerType.LastGaspTrigger ? 1 : 0; // UseOtherLaneIfFull in the original
+                        Require(Count(g, g.One, token, 0) == 0 && Count(g, g.One, token, 1) == other, "Board token entered a full lane, or not the other one: " + id);
                     }
                 }
             });

@@ -24,7 +24,14 @@ namespace OfflineEngine
     // story tutorial chapters, TutorialScenarioRules.Prepare for campaignData.scenarioName.
     public static class OfflineNativeMatch
     {
-        public const int Port = 4001;
+        // The native match listener: 4001, or TESL_MATCH_PORT for a parallel development instance (Paths.ps1, TESL_INSTANCE).
+        public static readonly int Port = MatchPort();
+        private static int MatchPort()
+        {
+            int port;
+            string env = Environment.GetEnvironmentVariable("TESL_MATCH_PORT");
+            return !string.IsNullOrEmpty(env) && int.TryParse(env, out port) && port > 1024 && port < 65536 ? port : 4001;
+        }
         private static readonly object gate = new object();
         private static OfflinePlayerState state;
         private static string exportDirectory;
@@ -42,6 +49,8 @@ namespace OfflineEngine
         public static OfflinePlayerState State { get { return state; } }
         public static int CurrentChapterEventId { get; private set; }
         public static string CurrentScenarioName { get; private set; }
+        public static int CurrentScenarioId { get; private set; }   // a story battle's scenario (the game's own or a mod's), else 0
+        public static SparkleServices.Campaign.IUserCampaignChoice CurrentIntroChoice { get; private set; }   // the dialogue choice its match request sent
         public static bool CurrentMastery { get; private set; }
         public static string CurrentMatchId { get; private set; }
         public static int CurrentArenaIndex { get; private set; }
@@ -374,12 +383,12 @@ namespace OfflineEngine
             for (int i = 0; i < 2; i++)
             {
                 MatchConfiguration.User user = default(MatchConfiguration.User);
-                user.CustomDeck = Describe(config, scenario, i == 0 ? PlayerType.Normal : PlayerType.AiOpponent, i == 0 ? playerDeck : aiDeck);
+                user.CustomDeck = Describe(config, scenario, i == 0 ? PlayerType.Normal : PlayerType.AiOpponent, i == 0 ? playerDeck : aiDeck, arena);
                 if (i == 1 && practiceOpponent != null)
                 {
-                    user.CustomDeck.PlayerName = practiceOpponent.OpponentName.RawKey;
                     // As the client's own local match: the AI shows one of the deck's valid avatars.
                     CustomDeckUtilities.SetAIAvatarData(user.CustomDeck, info.RandomNumberGenerator, practiceOpponent);
+                    user.CustomDeck.PlayerName = AiNameKey(config, practiceOpponent, user.CustomDeck.AiOpponentId);
                     if (!aiDeckNamed && !arena) LibraryDeck(config, user.CustomDeck, practiceOpponent, request, versus ? "versus" : casual ? "casual" : eventBattle ? "event" : "practice", plan);
                     if (mode != null && !string.IsNullOrEmpty(mode.OpponentName)) user.CustomDeck.PlayerName = mode.OpponentName;
                     if (eventBattle && !string.IsNullOrEmpty(plan.OpponentName)) user.CustomDeck.PlayerName = plan.OpponentName;
@@ -441,6 +450,8 @@ namespace OfflineEngine
             CurrentArenaIndex = arena ? request.arenaMatchOrderIndex : -1;
             CurrentEventId = eventBattle ? request.eventId : 0;
             CurrentArenaType = arenaType;
+            CurrentScenarioId = practice || arena ? 0 : scenario.ResourceId.Id;
+            CurrentIntroChoice = practice || arena ? SparkleServices.Campaign.IUserCampaignChoice.None : request.campaignData.introChoice;
             CurrentScenarioName = eventBattle ? "Event:" + request.eventId : storyBattle != null ? scenario.ResourceId.UniqueName : mode != null ? "Mode:" + mode.Key : practice ? "Practice:" + practiceOpponent.ResourceId.UniqueName : arena ? "Arena" + request.arenaMatchOrderIndex + ":" + practiceOpponent.ResourceId.UniqueName : scenario.ResourceId.UniqueName; LastResult = null; resultRecorded = false;
 
             Matching.MatchReady match = new Matching.MatchReady();
@@ -475,6 +486,15 @@ namespace OfflineEngine
             return decks[new System.Random().Next(decks.Count)];
         }
 
+        // The name key the AI shows: its deck's own, else (two original decks have none, ENG-69) its avatar's own.
+        internal static string AiNameKey(GameConfiguration config, CustomDeck deck, int avatarId)
+        {
+            if (!string.IsNullOrEmpty(deck.OpponentName.RawKey)) return deck.OpponentName.RawKey;
+            AiOpponent ai = config.AiOpponents.Find(delegate(AiOpponent x) { return x != null && x.ResourceId.Id == avatarId; });
+            if (ai != null && !string.IsNullOrEmpty(ai.DisplayNameKey.RawKey)) return ai.DisplayNameKey.RawKey;
+            throw new InvalidOperationException("AI deck " + deck.ResourceId.UniqueName + " has no opponent name, and neither has its avatar (" + avatarId + ").");
+        }
+
         // The AI deck's installed recipe, or its reconstruction (OfflineAiDecks), with the base Avatar.
         private static Deck AiDeck(GameConfiguration config, CustomDeck custom, Matching.IAiDifficulty difficulty)
         {
@@ -506,6 +526,7 @@ namespace OfflineEngine
                 case 0: OfflineGraphics.Timed("RuleImporter.Load (all)", delegate { RuleImporter.Load(config, exportDirectory); }); break;
                 case 1:
                     OfflinePuzzleSetups.Load(OfflinePaths.DataNear(exportDirectory, "puzzle-setups.tsv"));
+                    OfflinePuzzleSetups.LoadStory(OfflinePaths.DataNear(exportDirectory, "story-setups.tsv"));
                     OfflineAiDecks.ReportPath = System.IO.Path.Combine(exportDirectory, "offline-ai-deck-reconstructions.tsv");
                     engineHarmony = new Harmony("local.tesl.offline.native.match");
                     break;
@@ -627,7 +648,14 @@ namespace OfflineEngine
             Debug.Log("EVERLASTING HOST: " + choice.Provider + " AI deck " + choice.DeckName + " (" + ai.Deck.Count + " cards) for " + (choice.Opponent ?? shown) + " [" + kind + ", " + q.Difficulty + "]");
         }
 
-        private static PlayerDescription Describe(GameConfiguration config, Scenario scenario, PlayerType type, Deck chosen)
+        // The scenario has no AI opponent of its own, so the caller's AI deck names it: the Default scenario, and in Arena a
+        // boss scenario with none set (all six, ENG-86). Any other missing opponent is an error (Describe).
+        internal static bool NamedByDeck(Scenario scenario, bool arena)
+        {
+            return scenario.ResourceId.UniqueName == "Default" || (arena && scenario.AiOpponent.resourceId == UniqueResourceId.GetInvalid().Id);
+        }
+
+        private static PlayerDescription Describe(GameConfiguration config, Scenario scenario, PlayerType type, Deck chosen, bool arena)
         {
             GameManager manager = GameManager.Instance;
             Deck selected = manager.SelectedDeck, opponent = manager.AiOpponentSelectedDeck;
@@ -657,7 +685,7 @@ namespace OfflineEngine
                 }
                 return description;
             }
-            if (scenario.ResourceId.UniqueName == "Default") return description; // practice: named by the caller
+            if (NamedByDeck(scenario, arena)) return description; // practice and arena: named by the caller
             AiOpponent ai = config.AiOpponents.Find(delegate(AiOpponent x) { return x.ResourceId.Id == scenario.AiOpponent.resourceId; });
             if (ai == null) throw new InvalidOperationException("Scenario AI opponent is absent from the installed configuration.");
             description.PlayerName = ai.DisplayNameKey.RawKey;
@@ -713,6 +741,7 @@ namespace OfflineEngine
                 if (won || CurrentArenaIndex >= 0) state.Mutate(delegate(OfflinePlayerStateData d) { rewarded |= RecordRewardChanges(d, delegate {
                     if (CurrentArenaIndex >= 0) { OfflineArenaService.RecordResult(d, CurrentArenaType, CurrentArenaIndex, won); return; }
                     completed = OfflineCampaignService.CompleteEvent(d, eventId, CurrentMastery);
+                    if (completed) OfflineCampaignService.RecordBattleChoice(d, eventId, CurrentScenarioId, CurrentIntroChoice, CurrentMastery);
                     if (completed) OfflineRewardsService.GrantEvent(d, eventId, CurrentMastery); }); });
             }
             catch (Exception e) { Debug.LogError("OFFLINE NATIVE MATCH: match result NOT saved: " + e); }

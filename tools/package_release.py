@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent.parent
-GAME = ENGINE.parent.parent
+GAME = Path((ENGINE / "local-game-root.txt").read_text(encoding="utf-8-sig").strip()) if (ENGINE / "local-game-root.txt").is_file() else ENGINE.parent.parent
 PLUGIN = "BepInEx/plugins/TESLOffline"
 PATCHER = "BepInEx/patchers/TESLOffline"
 PLAYER_DOCS = ["README.md", "CHANGELOG.md", "LICENSE", "NOTICE.md", "DISCLAIMER.md", "CREDITS.md"]
@@ -30,7 +30,7 @@ LAUNCHER = ("@echo off\r\n"
             "rem TESL: Everlasting - start The Elder Scrolls: Legends offline (against the in-game AI).\r\n"
             "start \"\" \"%~dp0The Elder Scrolls Legends.exe\" --tesl-offline-native\r\n")
 # Public source: code and the files needed to build and test it. Internal notes, evidence and binaries stay out.
-SOURCE_GLOBS = ["*.cs", "Build.ps1", "Publicize-Reference.ps1", "Enable-Offline.ps1", "Disable-Offline.ps1", "Launch-Offline.ps1", "Run-Audit.ps1",
+SOURCE_GLOBS = ["*.cs", "Build.ps1", "Paths.ps1", "BuildRecord.ps1", "Publicize-Reference.ps1", "Enable-Offline.ps1", "Disable-Offline.ps1", "Launch-Offline.ps1", "Run-Audit.ps1",
                 "Stop-Diagnostic.ps1", "Save-DiagnosticEvidence.ps1", "Run-NativeDiagnostic.ps1", "Run-VisibleDiagnostic.ps1",
                 "data/**/*", "fixtures/**/*", "tools/*.py", "tools/*.sh", "tools/*.md", "tools/*.json", "licenses/*",
                 "docs/**/*"] + PLAYER_DOCS
@@ -81,14 +81,70 @@ def bepinex_files(z: zipfile.ZipFile) -> None:
             z.write(p, f"BepInEx/core/{p.name}")
 
 
-def source_files(z: zipfile.ZipFile) -> int:
-    seen, n = set(), 0
+def source_list(root: Path = ENGINE) -> list[str]:
+    """The public source's files, as paths relative to the checkout."""
+    seen: list[str] = []
     for g in SOURCE_GLOBS:
-        for p in sorted(ENGINE.glob(g)):
-            rel = p.relative_to(ENGINE).as_posix()
+        for p in sorted(root.glob(g)):
+            rel = p.relative_to(root).as_posix()
             if p.is_file() and rel not in seen and not SOURCE_SKIP.search(rel):
-                seen.add(rel); z.write(p, f"tesl-everlasting/{rel}"); n += 1
-    return n
+                seen.append(rel)
+    return seen
+
+
+SCRIPT_NAME = re.compile(r"[A-Za-z0-9_.\\/-]*[A-Za-z0-9_-]+\.(?:ps1|psm1|sh|py|cmd|bat)\b")
+PYTHON_IMPORT = re.compile(r"^\s*(?:from\s+([A-Za-z_]\w*)(?:\.\w+)*\s+import\b|import\s+(.+))")
+
+
+def scripts_named(rel: str, text: str) -> set[str]:
+    """Script names in a script's code (comments don't count), and the modules a Python script imports."""
+    names: set[str] = set()
+    suffix = rel.rsplit(".", 1)[-1].lower()
+    in_block = False
+    for line in text.splitlines():
+        if suffix in ("ps1", "psm1"):
+            if in_block or "<#" in line:
+                in_block = "#>" not in line
+                continue
+        if suffix in ("ps1", "psm1", "py", "sh"):
+            line = re.sub(r"(^|\s)#.*$", r"\1", line)
+        elif re.match(r"\s*(rem\b|::)", line, re.I):
+            continue
+        names.update(m.group(0).replace("\\", "/").replace("PSScriptRoot/", "").lstrip("./") for m in SCRIPT_NAME.finditer(line))
+        m = PYTHON_IMPORT.match(line) if suffix == "py" else None
+        if m:
+            modules = [m.group(1)] if m.group(1) else [x.split(" as ")[0].strip().split(".")[0] for x in m.group(2).split(",")]
+            names.update(x + ".py" for x in modules)
+    return names
+
+
+def missing_scripts(included: list[str], root: Path = ENGINE) -> list[str]:
+    """Local scripts that an included script names but the package lacks. Every included script is checked, so once those
+    scripts are added, the scripts they name are checked too. A name counts if this checkout has that script (beside the
+    script, or in its root), or if a PowerShell script builds the path from $PSScriptRoot."""
+    have, problems = {x.lower() for x in included}, set()
+    for rel in included:
+        if not rel.lower().endswith((".ps1", ".psm1", ".sh", ".py", ".cmd", ".bat")):
+            continue
+        text = (root / rel).read_text(encoding="utf-8-sig", errors="replace")
+        folder = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
+        for name in scripts_named(rel, text):
+            places = [folder + name, name]
+            here = [x for x in places if (root / x).is_file()]
+            if any(x.lower() in have for x in places):
+                continue
+            if here:
+                problems.add(f"{rel} uses {here[0]}, which is not in the source package")
+            elif rel.lower().endswith((".ps1", ".psm1")) and re.search(r"\$PSScriptRoot['\"]?\)?[\s\\/]*['\"]?" + re.escape(name).replace("/", r"[\\/]"), text):
+                problems.add(f"{rel} uses {name}, which does not exist")
+    return sorted(problems)
+
+
+def source_files(z: zipfile.ZipFile) -> int:
+    files = source_list()
+    for rel in files:
+        z.write(ENGINE / rel, f"tesl-everlasting/{rel}")
+    return len(files)
 
 
 def main() -> int:
@@ -96,6 +152,9 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--names", default="", help="extra private words for the privacy scan (not stored)")
     a = ap.parse_args()
+    missing = missing_scripts(source_list())   # before any zip is made
+    if missing:
+        raise SystemExit("The source package would not work:\n  " + "\n  ".join(missing))
     v = version()
     out = Path(a.out) / f"TESL-Everlasting-{v}"
     out.mkdir(parents=True, exist_ok=True)

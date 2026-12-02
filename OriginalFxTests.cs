@@ -27,7 +27,8 @@ namespace OfflineEngine
                 {
                     foreach (Card card in set.Cards)
                     {
-                        if (card == null || !card.HasSubtype(CardSubtype.Creature) || card.ResourceId.Id == Anklesnapper) continue;
+                        if (card == null || !card.HasSubtype(CardSubtype.Creature) || card.ResourceId.Id == Anklesnapper
+                            || card.ResourceId.Id == -663505315 || card.ResourceId.Id == -427132516) continue;   // Leaflurker (original graph since 2026-11-28): its Summon needs a Wounded creature the fixture does not make
                         Card src = OriginalGraphRules.Original(card.ResourceId.Id);
                         if (src == null || !Object.ReferenceEquals(card.TriggeredEffects, src.TriggeredEffects)) continue;
                         foreach (TriggeredEffect t in card.TriggeredEffects)

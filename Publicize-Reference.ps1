@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$gameRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+. (Join-Path $PSScriptRoot 'Paths.ps1'); $gameRoot = Get-TeslGameRoot
 $cecil = Join-Path $gameRoot 'BepInEx/core/Mono.Cecil.dll'
 Add-Type -Path $cecil
 $outDir = Join-Path $PSScriptRoot 'ref'

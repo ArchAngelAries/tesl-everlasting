@@ -11,6 +11,29 @@ namespace OfflineEngine
         {
             Case(config, test, "normal", 694231768);
             Case(config, test, "exclusive", -1192168222);
+            // GitHub issue #2: Dark Rebirth (sacrifice a creature to summon a copy of it) on Grisly Gourmet must run the
+            // copy's Summon and transform a 2-power-or-less enemy into a Sweet Roll.
+            foreach (int rebirth in new int[] { 1828055257, 93212989 })
+            {
+                int card = rebirth;
+                test("dark-rebirth-copy-of-gourmet-runs-its-summon-" + card, delegate {
+                    using (OriginalTargetedSummonTests.LifecycleFixture f = new OriginalTargetedSummonTests.LifecycleFixture(config, Crab))
+                    {
+                        int me = f.Sim._turnStateStack.Peek().ActivePlayerIndex, enemy = 1 - me;
+                        if (f.Sim.Players[me].PlayerType != (int)PlayerType.Normal) f.Sim.Players[me].PlayerType = (int)PlayerType.Normal;
+                        ServerCard gourmet = f.CreateIn(694231768, me, GameZoneName.CreatureBoard, 0);
+                        ServerCard foe = f.CreateIn(Crab, enemy, GameZoneName.CreatureBoard, 0);
+                        ServerCard spell = f.Create(card, me, GameZoneName.Hand);
+                        f.Mana(me, 12); f.Refresh(me);
+                        f.Play(spell, gourmet, me);
+                        f.Until(delegate { f.AnswerTargetPrompt(); return OriginalTargetedSummonTests.Ready(f.Sim); });
+                        List<ServerCard> gourmets = f.Sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return c.CardId == 694231768; }, f.Sim.Players[me].NetId, GameZoneName.CreatureBoard);
+                        List<ServerCard> rolls = f.Sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return c.CardId == SweetRoll; }, f.Sim.Players[enemy].NetId, GameZoneName.CreatureBoard);
+                        Require(gourmets.Count == 1 && gourmets[0] != gourmet, "Dark Rebirth did not leave one new Gourmet copy (" + gourmets.Count + ").");
+                        Require(rolls.Count == 1, "The Gourmet copy's Summon did not transform the enemy (Sweet Rolls " + rolls.Count + ", enemy crab in " + foe.CurrentGameZoneName + ").");
+                    }
+                });
+            }
         }
         private static void Case(GameConfiguration config, Action<string, Action> test, string label, int id)
         {

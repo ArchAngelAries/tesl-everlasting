@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using CcgRpc;
 using SPTESL;
 namespace OfflineEngine
@@ -15,7 +16,12 @@ namespace OfflineEngine
         // creature never appeared on screen.
         private static readonly int[] Targeted = { 1735315658, 1884147519, -1871307781, -1767873507, 1863406899, -1249810974, 1750084664,
             -781594103, 1106955994, -967450522, -463613369, -1621791439, 1826150536, -452943738, -1935845219, 2052829044,
-            -12036977, -710854512, -1766587430, 575791787, -456767346 };
+            -12036977, -710854512, -1766587430, 575791787, -456767346,
+            // Nexus report 2026-11-28 (1.0.6): Loyal Housecarl's buff applied but she never reached the board. The same drop-targeting
+            // reconstruction remained in the spell/battle and removal batches: Loyal Housecarl x2, Skinned Hound, Ashlander Zealot,
+            // Cliff Hunter, Skyborn Dragon, Leaflurker x2, Back-Alley Footpad, Gloomlurker.
+            207833797, -1769639680, -1800065169, -1314585700, -117580191, 824194903, -663505315, -427132516, -1248991397, 496581115 };
+        private static readonly int[] NeedsWounded = { -663505315, -427132516 };
         private static readonly int[] OpponentDamage = { -554006585, 380978308, -602835722, 667662641 };
         private const int Morkul = 1106955994;
 
@@ -31,6 +37,11 @@ namespace OfflineEngine
                         ServerCard card = f.Create(id, me, GameZoneName.Hand);
                         ServerCard ally = f.CreateIn(Leviathan, me, GameZoneName.CreatureBoard, 0);
                         ServerCard enemy = f.CreateIn(Leviathan, 1 - me, GameZoneName.CreatureBoard, 0);
+                        if (Array.IndexOf(NeedsWounded, id) >= 0)
+                            f.Event(delegate {
+                                ally.ModifyCurrentHealth(-1, null, DecisionRestoration.State(s, s._turnStateStack.Peek()), true);
+                                enemy.ModifyCurrentHealth(-1, null, DecisionRestoration.State(s, s._turnStateStack.Peek()), true);
+                            });
                         f.Mana(me, 20); f.Refresh(me);
                         CardCommandList list = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
                         CardCommandState command = Command(list, card);
@@ -59,6 +70,21 @@ namespace OfflineEngine
                     }
                 });
             }
+            test("no-creature-targets-on-drop", delegate {
+                // The client cannot show a creature whose hand command carries targets: it lifts the card out of the hand to aim,
+                // PLAY_TO_BOARD then finds no card and the creature never lands (owner 2026-11-06; Nexus 2026-11-28, Loyal
+                // Housecarl). No original creature does it; a creature's Summon target is a prompt after it lands.
+                List<string> bad = new List<string>();
+                foreach (CardSet set in config.CardCollection)
+                    foreach (Card c in set.Cards)
+                    {
+                        if (c == null || c.Definition != "Creature" || c.ActionPlayInformation == null) continue;
+                        foreach (PlayCardAbility a in c.ActionPlayInformation)
+                            if (a != null && a.PlayTargetingType != PlayTargetingType.NoTarget && a.TargetSelectors != null && a.TargetSelectors.Count > 0)
+                            { bad.Add(c.Name + " " + c.ResourceId.Id); break; }
+                    }
+                Require(bad.Count == 0, bad.Count + " creatures target on drop: " + string.Join(", ", bad.ToArray()));
+            });
             test("original-targeted-summon-optional-target-cancel", delegate {
                 using (LifecycleFixture f = new LifecycleFixture(config, Mudcrab))
                 {
@@ -78,7 +104,10 @@ namespace OfflineEngine
             });
             test("strategic-original-targeted-summon-prompt-targets", delegate {
                 // the AI answers the Summon prompt: buff its own creature, debuff the killable enemy, shackle the strongest enemy
-                int[][] cases = { new int[] { -781594103, 0 }, new int[] { -967450522, 1 }, new int[] { -12036977, 2 } };
+                // (2026-11-28) and for the cards moved to their original graphs: Housecarl buffs its own, Cliff Hunter battles the
+                // creature it beats, Back-Alley Footpad covers its own
+                int[][] cases = { new int[] { -781594103, 0 }, new int[] { -967450522, 1 }, new int[] { -12036977, 2 },
+                    new int[] { 207833797, 0 }, new int[] { -117580191, 1 }, new int[] { -1248991397, 0 } };
                 foreach (int[] c in cases)
                     using (LifecycleFixture f = new LifecycleFixture(config, Mudcrab))
                     {
@@ -98,6 +127,105 @@ namespace OfflineEngine
                         Require(ok, c[0] + ": the AI chose " + (chosen == null ? "nothing" : chosen.GetCardName() + " of " + (chosen.OwnerNetId == s.Players[me].NetId ? "its own" : "the enemy"))
                             + " instead of " + want.GetCardName());
                     }
+            });
+            test("strategic-leaflurker-destroys-a-wounded-enemy-not-its-own", delegate {
+                // Leaflurker (original graph since 2026-11-28): Summon destroys a Wounded creature. The AI must take the enemy,
+                // and must not destroy its own creature when that is the only Wounded one.
+                for (int round = 0; round < 2; round++)
+                    using (LifecycleFixture f = new LifecycleFixture(config, Mudcrab))
+                    {
+                        Simulation s = f.Sim; int me = s._turnStateStack.Peek().ActivePlayerIndex; f.AutoAnswerTargets = false;
+                        ServerCard card = f.Create(-427132516, me, GameZoneName.Hand);
+                        ServerCard ally = f.CreateIn(Leviathan, me, GameZoneName.CreatureBoard, 0), enemy = f.CreateIn(Leviathan, 1 - me, GameZoneName.CreatureBoard, 0);
+                        bool woundEnemy = round == 0;
+                        f.Event(delegate {
+                            ally.ModifyCurrentHealth(-1, null, DecisionRestoration.State(s, s._turnStateStack.Peek()), true);
+                            if (woundEnemy) enemy.ModifyCurrentHealth(-1, null, DecisionRestoration.State(s, s._turnStateStack.Peek()), true);
+                        });
+                        f.Mana(me, 20); f.Refresh(me);
+                        CardCommandList list = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                        s.PlayerServiceClients[me]._decisionMessages.Enqueue(new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = list.ListUid, ActorCardNetUid = card.NetUid.Id, LaneIndex = 1 });
+                        f.Until(delegate { return Prompt(s) != null; });
+                        Decision choice = StrategicDecisionRestoration.ChooseDecision(s, s._turnStateStack.Peek().CurrentCommandItem.CommandList);
+                        ServerCard chosen = choice == null || choice.Type != CcgRpc.DecisionType.Play ? null : s.CardCatalog.FindServerCard(new CardNetUid(choice.TargetCardNetUid));
+                        if (woundEnemy) Require(chosen == enemy, "Leaflurker: the AI chose " + (chosen == null ? "nothing" : chosen == ally ? "its own creature" : chosen.GetCardName()) + " over the Wounded enemy.");
+                        else Require(chosen != ally, "Leaflurker: the AI destroyed its own creature (the only Wounded one); decision " + (choice == null ? "none" : choice.Type.ToString()));
+                    }
+            });
+            // Prophecy plays of targeted Summons (Loyal Housecarl, Cliff Hunter, Gloomlurker, ...): played from the Prophecy
+            // window in the opponent's turn with no target, the creature lands, its Summon prompts on top of the interrupt, and
+            // the opponent's turn resumes. Loyal Housecarl is also played once with Cancel.
+            test("original-targeted-summon-prophecy-lands-prompts-and-resumes", delegate {
+                int exercised = 0;
+                foreach (int each in Targeted)
+                {
+                    int id = each;
+                    Card definition = config.FindCardById(id);
+                    if (definition == null || !Prophecy(definition)) continue;
+                    for (int round = 0; round < 2; round++)
+                    {
+                        bool cancel = round == 1;
+                        if (cancel && id != 207833797) continue;
+                        exercised++;
+                        string stage = "setup";
+                        using (LifecycleFixture f = new LifecycleFixture(config, id))
+                        try
+                        {
+                            Simulation s = f.Sim; int parent = s._turnStateStack.Peek().ActivePlayerIndex, player = 1 - parent;
+                            ServerCard enemy = f.Create(Leviathan, parent, GameZoneName.CreatureBoard);
+                            ServerCard ally = f.Create(Leviathan, player, GameZoneName.CreatureBoard);
+                            if (Array.IndexOf(NeedsWounded, id) >= 0)
+                                f.Event(delegate { enemy.ModifyCurrentHealth(-1, null, DecisionRestoration.State(s, s._turnStateStack.Peek()), true); });
+                            ServerCard avatar = f.Avatar(player);
+                            stage = "rune break";
+                            f.Event(delegate { PlayerActions.DamageAvatarOfPlayer.StaticExecute(DecisionRestoration.State(s, s._turnStateStack.Peek()), null, s.Players[player], avatar.CurrentHealth - 25, -1); });
+                            f.Until(delegate { return s._turnStateStack.Count == 2 && s._turnStateStack.Peek().Phase == TurnPhase.Interrupt
+                                && s._turnStateStack.Peek().CurrentSequence == null && s._turnStateStack.Peek().CurrentCommandItem != null
+                                && !RuneProphecyRestoration.HasQueuedEffects(s._turnStateStack.Peek()); });
+                            ServerCard source = s.CardCatalog.FindCardInDynamicZone(delegate(ServerCard c) { return c.CardId == id; }, s.Players[player].NetId, GameZoneName.Prophecy);
+                            Require(source != null, id + ": the rune break did not offer the Prophecy.");
+                            stage = "play from Prophecy";
+                            string before = Snapshot(ally) + " | " + Snapshot(enemy) + " | avatars " + f.Avatar(player).CurrentHealth + "/" + f.Avatar(parent).CurrentHealth;
+                            f.AutoAnswerTargets = false;
+                            CardCommandList list = s._turnStateStack.Peek().CurrentCommandItem.CommandList;
+                            CardCommandState command = Command(list, source);
+                            Require(command != null && command.PlayTargets.Count == 0, id + ": the Prophecy command still targets on drop.");
+                            s.PlayerServiceClients[player]._decisionMessages.Enqueue(new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = list.ListUid, ActorCardNetUid = source.NetUid.Id, LaneIndex = 1 });
+                            f.Until(delegate { return AnyPrompt(s) != null || OriginalTargetedSummonTests.Ready(s); });
+                            CardCommandState prompt = AnyPrompt(s);
+                            Require(prompt != null && source.CurrentGameZoneName == GameZoneName.CreatureBoard, id + ": no prompt after the Prophecy landed (zone " + source.CurrentGameZoneName + ").");
+                            stage = cancel ? "cancel the prompt" : "answer the prompt";
+                            int listUid = s._turnStateStack.Peek().CurrentCommandItem.CommandList.ListUid;
+                            Decision answer = cancel ? new Decision { Type = CcgRpc.DecisionType.NoCommand, CommandUid = listUid }
+                                : new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = listUid, ActorCardNetUid = prompt.CardNetUid,
+                                    TargetCardNetUid = new List<int>(prompt.PlayTargets).Find(delegate(int uid) { return uid != source.NetUid.Id; }) };   // not itself (Morkul may buff itself)
+                            s.PlayerServiceClients[s._turnStateStack.Peek().ActivePlayerIndex]._decisionMessages.Enqueue(answer);
+                            f.Until(delegate { return OriginalTargetedSummonTests.Ready(s); });
+                            string after = Snapshot(ally) + " | " + Snapshot(enemy) + " | avatars " + f.Avatar(player).CurrentHealth + "/" + f.Avatar(parent).CurrentHealth;
+                            Require(cancel ? after == before : after != before, id + (cancel ? ": Cancel still applied the Summon (" : ": the chosen target did not change (") + before + " -> " + after + ").");
+                            Require(!cancel || source.CurrentGameZoneName == GameZoneName.CreatureBoard, id + ": the cancelled Prophecy left the board.");
+                            // a battler that died is retired to RemoveFromGame (a new cemetery instance takes over), so its journal is gone
+                            bool died = source.CurrentGameZoneName == GameZoneName.RemoveFromGame;
+                            Require((died || source.QueryGameJournalCount(CardJournal.PlayedAsProphecy) == 1) && s._turnStateStack.Count == 1 && s._turnStateStack.Peek().ActivePlayerIndex == parent,
+                                id + ": the opponent's turn did not resume (stack " + s._turnStateStack.Count + ", active " + s._turnStateStack.Peek().ActivePlayerIndex + " of parent " + parent
+                                + ", zone " + source.CurrentGameZoneName + ", prophecy journal " + source.QueryGameJournalCount(CardJournal.PlayedAsProphecy) + ").");
+                        }
+                        catch (Exception e)
+                        {
+                            Simulation s = f.Sim; StringBuilder state = new StringBuilder();
+                            foreach (TurnState t in s._turnStateStack)
+                            {
+                                state.Append(" [" + t.Phase + " active " + t.ActivePlayerIndex + (t.CurrentSequence == null ? "" : " seq") + " q " + t.EffectTriggerQueues.Active.Count
+                                    + "/" + t.EffectTriggerQueues.Pending.Count + "/" + t.EffectTriggerQueues.After.Count);
+                                if (t.CurrentCommandItem != null && t.CurrentCommandItem.CommandList != null)
+                                    foreach (CardCommandState c in t.CurrentCommandItem.CommandList.ValidCommands) state.Append(" cmd " + c.CardNetUid + ":" + c.ValidCardCommandMask + ":" + c.PlayTargets.Count);
+                                state.Append("]");
+                            }
+                            throw new InvalidOperationException(id + (cancel ? " (cancel)" : "") + " at '" + stage + "': " + e.Message + " | stack" + state, e);
+                        }
+                    }
+                }
+                Require(exercised >= 5, "Prophecy targeted Summon inventory too small: " + exercised);
             });
             foreach (int each in OpponentDamage)
             {
@@ -126,10 +254,22 @@ namespace OfflineEngine
             return null;
         }
 
+        // A target prompt on the top turn state even while its sequence is still open (a Summon prompt raised inside the
+        // Prophecy interrupt).
+        private static CardCommandState AnyPrompt(Simulation s)
+        {
+            if (s._turnStateStack.Count < 2) return null;
+            TurnState top = s._turnStateStack.Peek();
+            if (top.CurrentCommandItem == null || top.CurrentCommandItem.CommandList == null) return null;
+            foreach (CardCommandState c in top.CurrentCommandItem.CommandList.ValidCommands)
+                if ((c.ValidCardCommandMask & (int)CardCommand.ChooseTarget) != 0) return c;
+            return null;
+        }
+
         private static string Snapshot(ServerCard c)
         {
             return c.CurrentGameZoneName + " " + c.QueryAttribute(AttributeType.Attack).Value + "/" + c.CurrentHealth + "/" + c.QueryAttribute(AttributeType.MaxHealth).Value
-                + " freeze " + c.QueryAttribute(AttributeType.Freeze).Value + " ench " + c.Enchantments.Count;
+                + " freeze " + c.QueryAttribute(AttributeType.Freeze).Value + " cover " + c.QueryAttribute(AttributeType.Cover).Value + " ench " + c.Enchantments.Count;
         }
 
         internal static ServerCard Hand(OriginalDamageStrategyTests.Fixture f, int id)

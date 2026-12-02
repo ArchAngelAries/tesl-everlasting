@@ -10,9 +10,11 @@ For developers. Players should use the release download.
 - The target is Unity 2017.4 Mono (.NET 3.5 profile): C# 3 syntax only (no `$""` strings, `?.`, `=>` members, etc.).
 
 ## Where the source goes
-The scripts find the game two folders up, so put this repository at **`<game folder>\.analysis\offline-engine`**, for
-example `...\steamapps\common\The Elder Scrolls Legends\.analysis\offline-engine` (`git clone <repository>
-".analysis\offline-engine"` inside the game folder). Install the release once first (or BepInEx 5.4.23 x86) so
+Clone this repository anywhere outside the game folder, then tell the scripts where the game is: put its path in a
+one-line `local-game-root.txt` beside `Build.ps1` (not committed), or set the `TESL_GAME_ROOT` variable. (A checkout at
+`<game folder>\.analysis\offline-engine` is also found without either.) `Build.ps1` records the checkout's location in
+`%APPDATA%\TESL Everlasting\dev-root.txt`, so the game uses its `data` and `exports` folders. Install the release once
+first (or BepInEx 5.4.23 x86) so
 `BepInEx\core` exists. `Publicize-Reference.ps1` (run by `Build.ps1`) makes `ref\Assembly-CSharp.dll`, a copy of the game's
 assembly with a few types made public for compiling; it stays local and is never committed.
 

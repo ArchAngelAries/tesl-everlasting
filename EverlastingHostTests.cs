@@ -6,7 +6,7 @@ using SPTESL;
 
 namespace OfflineEngine
 {
-    // The extension interface (EverlastingHost) that expansions such as TESL: Aetherius build on.
+    // The extension interface (EverlastingHost) that expansions build on.
     public static class EverlastingHostTests
     {
         public static void Run(GameConfiguration config, Action<string, Action> test, string output)

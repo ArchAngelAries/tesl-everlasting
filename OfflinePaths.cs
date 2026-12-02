@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
 namespace OfflineEngine
 {
     // Where TESL: Everlasting reads its data and writes its logs, in a development checkout and in a player's install.
-    //  - Development: <game>/.analysis/offline-engine/data and .../exports (when that folder exists).
+    //  - Development: the checkout's data and exports (wherever it is cloned; see DevRoot).
     //  - Release: data beside the installed plugin (BepInEx/plugins/TESLOffline/data); logs and reports in
     //    <game>/.offline-user-data/logs.
     // TESL Forge's location: the TESL_MODDING_SUITE variable, else the pointer Forge writes to
@@ -15,12 +16,32 @@ namespace OfflineEngine
     {
         public static string GameRoot() { return Path.GetDirectoryName(Application.dataPath); }
 
+        private static string devRoot;
+        private static bool devRootKnown;
+
         private static string DevRoot()
         {
             // TESL_EVERLASTING_RELEASE_LAYOUT=1: behave like a player's install even in a development checkout (release tests)
             if (Environment.GetEnvironmentVariable("TESL_EVERLASTING_RELEASE_LAYOUT") == "1") return null;
-            string dev = Path.Combine(Path.Combine(GameRoot(), ".analysis"), "offline-engine");
-            return Directory.Exists(Path.Combine(dev, "data")) ? dev : null;
+            if (devRootKnown) return devRoot;
+            // The development checkout: TESL_EVERLASTING_DEV, else the pointer Build.ps1 writes to
+            // %APPDATA%/TESL Everlasting/dev-root.txt (the checkout can live outside the game folder),
+            // else the old <game>/.analysis/offline-engine. A player's install has none of them.
+            List<string> candidates = new List<string>();
+            string env = Environment.GetEnvironmentVariable("TESL_EVERLASTING_DEV");
+            if (!string.IsNullOrEmpty(env)) candidates.Add(env);
+            try
+            {
+                string pointer = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TESL Everlasting"), "dev-root.txt");
+                if (File.Exists(pointer)) candidates.Add(File.ReadAllText(pointer).Trim());
+            }
+            catch (Exception) { }
+            candidates.Add(Path.Combine(Path.Combine(GameRoot(), ".analysis"), "offline-engine"));
+            devRoot = null;
+            foreach (string dev in candidates)
+                if (!string.IsNullOrEmpty(dev) && Directory.Exists(Path.Combine(dev, "data"))) { devRoot = dev; break; }
+            devRootKnown = true;
+            return devRoot;
         }
 
         public static bool Development { get { return DevRoot() != null; } }
@@ -51,7 +72,9 @@ namespace OfflineEngine
         public static string Exports()
         {
             string dev = DevRoot();
-            string dir = dev != null ? Path.Combine(dev, "exports") : Path.Combine(Path.Combine(GameRoot(), ".offline-user-data"), "logs");
+            // a parallel development instance (Paths.ps1, TESL_INSTANCE) writes its reports to its own folder
+            string own = dev == null ? null : Environment.GetEnvironmentVariable("TESL_EVERLASTING_EXPORTS");
+            string dir = !string.IsNullOrEmpty(own) ? own : dev != null ? Path.Combine(dev, "exports") : Path.Combine(Path.Combine(GameRoot(), ".offline-user-data"), "logs");
             try { Directory.CreateDirectory(dir); } catch (Exception) { }
             return dir;
         }

@@ -92,7 +92,8 @@ namespace OfflineEngine
                 if ((mask & (int)CardCommand.PlayToHand) != 0)
                     Add(candidates, sim, self, commands, New(commands, command, CcgRpc.DecisionType.ToHand, 0), 1);
                 if ((mask & (int)CardCommand.ActiveAbility) != 0 && actor.ActivatedAbility != null
-                    && actor.ActivatedAbility.AbilityGroups.Count == 1 && actor.ActivatedAbility.AbilityGroups[0].CustomUiType == CustomCardUiType.None)
+                    && actor.ActivatedAbility.AbilityGroups.Count > 0
+                    && actor.ActivatedAbility.AbilityGroups.TrueForAll(delegate(AbilityGroup g) { return g.CustomUiType == CustomCardUiType.None; }))
                 {
                     List<int> targets = new List<int>(command.ActiveAbilityTargets);
                     if (targets.Count == 0) targets.Add(0);
@@ -102,8 +103,10 @@ namespace OfflineEngine
                         if (uid != 0 && !Visible(target, self)) continue;
                         Decision ability = New(commands, command, CcgRpc.DecisionType.Activate, uid);
                         if (!PlayCardHandler.ActivateCardIsValid(sim, self, ability)) continue;
-                        Add(candidates, sim, self, commands, ability,
-                            ScoreEffects(sim, actor, target, self, enemy, actor.ActivatedAbility.AbilityGroups[0].EffectGroup));
+                        double score = 0;
+                        foreach (AbilityGroup group in actor.ActivatedAbility.AbilityGroups)
+                            score += ScoreEffects(sim, actor, target, self, enemy, group.EffectGroup);
+                        Add(candidates, sim, self, commands, ability, score);
                     }
                 }
             }
@@ -115,6 +118,10 @@ namespace OfflineEngine
                     || (candidate.Score == best.Score && Compare(candidate.Decision, best.Decision) < 0))) best = candidate;
             if (best != null) return best.Decision;
             if (passAllowed) return pass;
+            // A required move that the scoring above leaves out (a Betray action, a secret target, an action with its own
+            // choice window): make any legal one, because it can't pass (ENG-76).
+            Decision required = RequiredPlay(sim, commands, self);
+            if (required != null) return required;
             throw new NotSupportedException("Required native command has no supported strategic decision.");
         }
 
@@ -245,6 +252,32 @@ namespace OfflineEngine
             }
         }
 
+        private static Decision RequiredPlay(Simulation sim, CardCommandList commands, PlayerState self)
+        {
+            foreach (CardCommandState command in commands.ValidCommands)
+            {
+                if ((command.ValidCardCommandMask & PlayMask) == 0) continue;
+                ServerCard actor = Find(sim, command.CardNetUid);
+                if (actor == null || actor.OwnerNetId != self.NetId) continue;
+                List<int> targets = new List<int>(), equips = new List<int>(), discards = new List<int>(commands.FullLaneCardUids);
+                foreach (int uid in command.PlayTargets) if (Visible(Find(sim, uid), self)) targets.Add(uid);
+                foreach (int uid in command.EquipTargets) if (Visible(Find(sim, uid), self)) equips.Add(uid);
+                targets.Add(0); equips.Add(0); discards.Insert(0, 0);
+                List<BoardLaneTarget> laneTargets = new List<BoardLaneTarget>(command.LaneTargets);
+                laneTargets.Add(BoardLaneTarget.None);
+                foreach (int target in targets) foreach (int equip in equips) foreach (BoardLaneTarget laneTarget in laneTargets)
+                    foreach (int discard in discards) for (int lane = 0; lane < 2; lane++)
+                    {
+                        Decision play = New(commands, command, CcgRpc.DecisionType.Play, target);
+                        play.EquipCardNetUid = equip; play.LaneTarget = laneTarget; play.LaneIndex = lane;
+                        if (discard != 0) play.DiscardCardNetUids.Add(discard);
+                        if (CommandRestoration.ValidateDecision(play, commands, sim.CardCatalog, self)
+                            && PlayCardHandler.PlayCardIsValid(sim, self, actor, Find(sim, target), Find(sim, equip), Find(sim, discard), play)) return play;
+                    }
+            }
+            return null;
+        }
+
         private static bool SafeCard(ServerCard actor, PlayerState self)
         {
             // User direction (2026-10-15): every item may be played (equip, or Mobilize to an empty lane).
@@ -371,7 +404,13 @@ namespace OfflineEngine
                 sim.Players.Find(delegate(PlayerState p) { return p.NetId != actor.OwnerNetId; }));
             foreach (Effect effect in group.Effects)
             {
-                if (effect.ExecuteValueRequirements.Count != 0 || effect.ExecuteCardRequirements.Count != 0 || effect.ExecuteLaneRequirements.Count != 0) continue;
+                if (effect.ExecuteValueRequirements.Count != 0 || effect.ExecuteLaneRequirements.Count != 0) continue;
+                // Zone requirements are read-only checks (original Cliff Hunter / Ashlander Zealot: the battler must be on the
+                // board); any other card requirement still makes the effect unscored.
+                bool zonesMet = true;
+                foreach (ICardRequirement requirement in effect.ExecuteCardRequirements)
+                    if (!(requirement is CardRequirements.ZoneRequirement) || !requirement.IsRequirementMet(ca, pa, default(TriggerConditionalArguments))) { zonesMet = false; break; }
+                if (!zonesMet) continue;
                 // Evaluate native player requirements read-only (no history log); a failed requirement means no effect.
                 bool met = true;
                 foreach (IPlayerRequirement requirement in effect.ExecutePlayerRequirements)
@@ -528,9 +567,12 @@ namespace OfflineEngine
                 return target.OwnerNetId == self.NetId ? ramp : -ramp;
             }
             if (target == null || !target.HasSubtype(CardSubtype.Creature) || target.CurrentGameZoneType != GameZoneType.Board || target.IsDying()) return 0;
-            int attack = 0, health = 0;
+            int attack = 0, health = 0, keywords = 0;
             foreach (EnchantmentAttributeModification m in enchantment.AttributeModifications)
             {
+                // A keyword set on (Loyal Housecarl's original "+2/+2 and Guard" is Add Attack, Add MaxHealth, Set Taunt 1).
+                if (m.ModificationType == EnchantmentAttributeModificationType.Set && m.Value > 0 && Keyword(m.AttributeName))
+                { if (!Has(target, m.AttributeName)) keywords++; continue; }
                 if (m.ModificationType != EnchantmentAttributeModificationType.Add) return 0;
                 if (m.AttributeName == AttributeType.Attack) attack += m.Value;
                 else if (m.AttributeName == AttributeType.MaxHealth) health += m.Value;
@@ -538,7 +580,7 @@ namespace OfflineEngine
             }
             double score = target.CurrentHealth + health <= 0 && !Has(target, AttributeType.Immortal)
                 ? -(CardValue(target) + 12)
-                : Math.Max(-Power(target), attack) * 3 + health * 1.5;
+                : Math.Max(-Power(target), attack) * 3 + health * 1.5 + keywords * 2;
             return target.OwnerNetId == self.NetId ? score : -score;
         }
         // Best visible-target value of replaying a Betray action (read-only estimate).
@@ -637,6 +679,11 @@ namespace OfflineEngine
         private static double CardValue(ServerCard card) { return Power(card) * 3 + Math.Max(0, card.CurrentHealth) * 1.5 + (Has(card, AttributeType.Ward) ? 4 : 0) + (Has(card, AttributeType.Deathtouch) ? 6 : 0); }
         private static int Power(ServerCard card) { return Math.Max(0, card.QueryAttribute(AttributeType.Attack).Value); }
         private static bool Has(ServerCard card, AttributeType attribute) { return card.QueryAttribute(attribute).Value > 0; }
+        private static bool Keyword(AttributeType a)
+        {
+            return a == AttributeType.Taunt || a == AttributeType.Ward || a == AttributeType.Charge || a == AttributeType.Breakthrough
+                || a == AttributeType.Drain || a == AttributeType.Regenerate;
+        }
         private static ServerCard Find(Simulation sim, int uid) { return uid == 0 ? null : sim.CardCatalog.FindDynamicCard(new CardNetUid(uid)); }
         private static ServerCard Avatar(Simulation sim, PlayerState player) { return sim.CardCatalog.FindCardInDynamicZone(delegate(ServerCard card) { return card.HasSubtype(CardSubtype.Avatar); }, player.NetId, GameZoneName.AvatarBoard); }
         private static bool Visible(ServerCard card, PlayerState self) { return card != null && (card.CurrentGameZoneType == GameZoneType.Board ||

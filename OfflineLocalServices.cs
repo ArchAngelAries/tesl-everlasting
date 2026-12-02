@@ -237,6 +237,7 @@ namespace OfflineEngine
                 tickets = data.tickets, onboardingProgressFlags = data.onboardingProgressFlags
             };
             OfflineRankedService.Fill(state, response.profile);
+            response.profile.collectionStats = OfflineCollectionStats.Build(data);
             return JsonUtility.ToJson(response);
         }
 
