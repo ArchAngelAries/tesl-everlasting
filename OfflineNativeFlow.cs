@@ -550,6 +550,14 @@ namespace OfflineEngine
                     MenuButtonNames = new string[0];
                     CheatDiagnostic = true;
                 }
+                if (arg == "--tesl-offline-native-menu=premium")
+                {   // ENG-113: at the main menu, F10's "Make all owned cards premium" twice (frames native-premium-*), then a practice match
+                    MenuLabels = new string[0];
+                    MenuButtonNames = new string[0];
+                    OneShotState = "MainMenu";
+                    OneShot = delegate { nativeHost.StartCoroutine(OfflineCheatMenu.DiagnosticPremium(Path.Combine(exportDirectory, "native-premium-"),
+                        delegate { MenuLabels = new string[] { "PLAY", "SOLO PLAY", "PRACTICE", "NOVICE" }; })); };
+                }
                 if (arg == "--tesl-offline-native-menu=practice")
                 {
                     MenuLabels = new string[] { "PLAY", "SOLO PLAY", "PRACTICE", "NOVICE" };

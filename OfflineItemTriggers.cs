@@ -43,7 +43,7 @@ namespace OfflineEngine
         public static void AfterEquipPlay(ServerEffectUtilities.TriggerGameState gs, ServerCard item, ServerCard wielder, List<PlayerState> players)
         {
             if (item == null || wielder == null || item.TriggeredEffects.Count == 0) return;
-            ServerCard self = CopiesWielderKeywords(item) ? item : wielder;
+            ServerCard self = CopiesWielderKeywords(item) || UsesItemAsSelf(item.TriggeredEffects) ? item : wielder;
             ServerEffectUtilities.TriggerDirectEffectEventFromCard(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Summon, self, players), item);
         }
 
@@ -62,6 +62,86 @@ namespace OfflineEngine
                                 return equipped != null && equipped.Item == CardRole.Self; })) return true;
                         }
             return false;
+        }
+
+        // ENG-26, ENG-27 (the safe rule; no card IDs): a Summon that looks for the creature "equipped with Self" needs the item as Self,
+        // because with the wielder as Self nothing is equipped with it, so that part does nothing (Throne Aligned didn't shackle; Bone Bow
+        // didn't ask for a target). An item keeps its wielder as Self if:
+        //  1. every such check is inside an action that only plays a visual effect (PlayCustomFx; Stendarr's Hammer);
+        //  2. a Summon with a real check uses its wielder as the effect source (ItemUsesWielderAsEffectSource; Sword of the Inferno);
+        //  3. a Last Gasp looks for the item's own discard copy (IsDiscardCopy, Self), which needs the wielder as Self (Stolen Pants, ENG-60); or
+        //  4. a Summon checks a lane against Self without UseItemOwner (InSameLane): an equipped item is on the item board, so no creature
+        //     would be in its lane.
+        // Other triggers (Slay, Pilfer, Veteran, Last Gasp) still use the wielder.
+        public static bool UsesItemAsSelf(List<TriggeredEffect> triggers)
+        {
+            if (triggers == null) return false;
+            bool needed = false;
+            foreach (TriggeredEffect t in triggers)
+            {
+                if (t == null || t.TriggerType != EffectTriggerType.Summon) continue;
+                Found found = Scan(t);
+                if (found.SameLane) return false;                                      // 4
+                if (found.Checks == 0) continue;                                       // no check outside visual effects in this Summon (1)
+                if (t.ItemUsesWielderAsEffectSource) return false;                     // 2
+                needed = true;
+            }
+            if (!needed) return false;
+            foreach (TriggeredEffect t in triggers)
+            {
+                if (t == null || t.TriggerType != EffectTriggerType.LastGaspTrigger) continue;
+                Found found = Scan(t);
+                if (found.OwnCopy) return false;                                       // 3
+            }
+            return true;
+        }
+
+        private sealed class Found { public int Checks; public bool SameLane, OwnCopy; }
+
+        // A trigger's rule objects are shared, unchanging data (each card copies the references), so each is walked once.
+        private static readonly Dictionary<TriggeredEffect, Found> scans = new Dictionary<TriggeredEffect, Found>(new SameObject<TriggeredEffect>());
+        private static Found Scan(TriggeredEffect t)
+        {
+            Found found;
+            lock (scans)
+            {
+                if (scans.TryGetValue(t, out found)) return found;
+                found = new Found();
+                Walk(t, false, found, new Dictionary<object, bool>(new SameObject<object>()), 0);
+                scans[t] = found;
+            }
+            return found;
+        }
+
+        private sealed class SameObject<T> : IEqualityComparer<T> where T : class
+        {
+            public bool Equals(T a, T b) { return object.ReferenceEquals(a, b); }
+            public int GetHashCode(T o) { return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o); }
+        }
+
+        // Every public field of the loaded rule objects, however deep (the rules are plain data; visited objects are skipped).
+        private static void Walk(object o, bool fx, Found found, Dictionary<object, bool> seen, int depth)
+        {
+            if (o == null || depth > 40 || o is string || o.GetType().IsPrimitive || o.GetType().IsEnum) return;
+            if (seen.ContainsKey(o)) return;
+            seen[o] = true;
+            CardConditionals.IsEquippedWith equipped = o as CardConditionals.IsEquippedWith;
+            if (equipped != null && equipped.Item == CardRole.Self && !fx) found.Checks++;
+            CardConditionals.InSameLane lane = o as CardConditionals.InSameLane;
+            if (lane != null && lane.OtherCard == CardRole.Self && !lane.UseItemOwner) found.SameLane = true;
+            CardConditionals.IsDiscardCopy copy = o as CardConditionals.IsDiscardCopy;
+            if (copy != null && copy.Role == CardRole.Self && copy.Check == CardConditionals.IsDiscardCopy.Requirement.Is) found.OwnCopy = true;
+            CardEffectAction action = o as CardEffectAction;
+            if (action != null && action.Action is CardActions.PlayCustomFx) fx = true;
+            System.Collections.IEnumerable list = o as System.Collections.IEnumerable;
+            if (list != null)
+            {
+                foreach (object item in list) Walk(item, fx, found, seen, depth + 1);
+                return;
+            }
+            if (o.GetType().Assembly != typeof(TriggeredEffect).Assembly) return;
+            foreach (System.Reflection.FieldInfo field in o.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                Walk(field.GetValue(o), fx, found, seen, depth + 1);
         }
     }
 }

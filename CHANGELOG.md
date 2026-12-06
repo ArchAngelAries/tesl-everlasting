@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.9 — decks that stay playable, matches that start, items that work
+
+- **Decks after "Make all owned cards premium" (F10):** premade and saved decks could become unusable after pressing it.
+  The button now moves your decks to the premium copies too. If your decks were already broken by an earlier version,
+  press the button once more after updating and they are playable again.
+- **Matches start when the usual local port is taken:** if another program holds the port a match normally uses, the
+  match now uses the next free port, or one Windows picks, instead of failing to start.
+- **Discarded cards leave your hand:** a card discarded from the hand (for example by Cornerclub Gambler) no longer stays
+  floating in the hand.
+- **Item Summons work again:** Throne Aligned now Shackles its wielder, and Bone Bow lets you Silence another creature.
+  The same repair makes the Summons of Assassin's Bow, Dragon Priest Mask, Ebonthread Cloak, Embassy Disguise, Enchanted
+  Ring, Horse Armor, Ring of Imaginary Might and Sixth House Amulet do what their text says.
+- **Mods:** item cards made from those items now do what their text says too.
+
+**Known problems**
+
+- Bone Bow's target arrow starts at your hero instead of the creature holding the bow. The Silence itself works.
+- Exalt, Wax and Wane, and Assemble don't happen when their cards are played.
+- AI opponents' emotes show their text without a voice when the opponent has no voice of its own (as in 1.0.8).
+
+**Not tested:** the changes above were checked in automated tests and hidden test matches, not by playing by hand.
+
 ## 1.0.8 — mod game modes and screens in the game's own menus
 
 - **Game modes from mods** are in Play > Solo Play > Game Modes. With no mods installed, nothing there changes.

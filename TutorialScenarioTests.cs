@@ -60,6 +60,40 @@ namespace OfflineEngine
                     && moved.AffectedCardsArray[0].CurrentPosition.GameZoneType == (int)GameZoneType.Deathrattle,
                     "MoveCards must carry the dying instance at its Deathrattle position.");
             });
+            // ENG-114 (Nexus, Cornerclub Gambler): a card discarded from the hand stayed in the hand view. The client's MoveCards
+            // sequence removes a hand card's view only for a Deathrattle destination (a Cemetery destination just lists it), so
+            // the hand discard is sent as MoveCards at Deathrattle, then AddToDiscard (at its Cemetery position). AddToDiscard
+            // first left the client's discard pile empty (2026-12-05 hidden render). The server keeps the card in the Cemetery.
+            test("hand-discard-history-is-move-cards-to-deathrattle-then-add-to-discard", delegate {
+                EngineTests.Fixture f = new EngineTests.Fixture(config);
+                ServerCard card = f.Create("Enraged Mudcrab", GameZoneName.Hand, 0, f.Two);
+                int uid = card.NetUid.Id;
+                int before = Messages(f.State.Log).Count;
+                DecisionRestoration.DiscardCards(f.State, new List<ServerCard> { card }, -1, false);
+                Require(card.CurrentGameZoneType == GameZoneType.Cemetery, "A hand discard must end in the Cemetery on the server (" + card.CurrentGameZoneType + ").");
+                List<string> seen = new List<string>();
+                int discard = -1, discards = 0, move = -1;
+                for (int i = before; i < Messages(f.State.Log).Count; i++)
+                {
+                    HistoryItem item = Messages(f.State.Log)[i];
+                    bool mine = item.ActorCardNetUid == uid || AnyCard(item.AffectedCardsArray, delegate(HistoryCard c) { return c.CardNetUid == uid; });
+                    if (!mine) continue;
+                    string zones = ""; foreach (HistoryCard c in item.AffectedCardsArray) if (c.CardNetUid == uid && c.CurrentPosition != null) zones += " " + (GameZoneType)c.CurrentPosition.GameZoneType;
+                    seen.Add(item.Type + zones);
+                    if (item.Type == HistoryType.ActionAddToDiscard) { discards++; if (discard < 0) discard = i; }
+                    if (item.Type == HistoryType.ActionMoveCards && item.ActorCardNetUid == uid) move = i;
+                }
+                string got = string.Join(", ", seen.ToArray());
+                Require(discards == 1 && move >= 0 && discard > move, "Expected MoveCards, then one AddToDiscard; got: " + got);
+                HistoryItem moved = Messages(f.State.Log)[move];
+                Require(moved.AffectedCardsArray.Count == 1 && moved.AffectedCardsArray[0].CardNetUid == uid
+                    && moved.AffectedCardsArray[0].CurrentPosition.GameZoneType == (int)GameZoneType.Deathrattle
+                    && moved.AffectedCardsArray[0].CurrentPosition.GameZoneName == (int)GameZoneName.Deathrattle
+                    && moved.AffectedCardsArray[0].CurrentPosition.OwningPlayerUid == card.OwnerNetId.Id, "MoveCards must carry the card at its owner's Deathrattle position; got: " + got);
+                HistoryItem added = Messages(f.State.Log)[discard];
+                Require(AnyCard(added.AffectedCardsArray, delegate(HistoryCard c) { return c.CardNetUid == uid && c.CurrentPosition.GameZoneType == (int)GameZoneType.Cemetery; }),
+                    "AddToDiscard must carry the card at its Cemetery position; got: " + got);
+            });
             test("tutorial-scope-restores-original-wrappers-and-rejects-ordinary-overlap", delegate {
                 Scenario scenario = config.Scenarios.Find(delegate(Scenario s) { return s.ResourceId.Id == 1595477420; });
                 List<AvatarOverride> avatars = scenario.AvatarOverrides; List<PlayerOverride> players = scenario.PlayerOverrides;
@@ -181,6 +215,8 @@ namespace OfflineEngine
             for (int i = 0; i < expected.Length; i++)
                 Require(deck[i] == expected[i], "Tutorial " + who + " draw order differs from capture at " + i + ": " + deck[i] + " vs " + expected[i]);
         }
+        private static bool AnyCard(IEnumerable<HistoryCard> cards, Predicate<HistoryCard> match) { foreach (HistoryCard c in cards) if (match(c)) return true; return false; }
+
         private static List<HistoryItem> Messages(HistoryLog log)
         { return (List<HistoryItem>)HarmonyLib.AccessTools.Field(typeof(HistoryLog), "_messageLog").GetValue(log); }
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

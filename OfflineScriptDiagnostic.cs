@@ -17,7 +17,7 @@ namespace OfflineEngine
     //   betray CARD|none (the sacrifice, or decline) | choose CARD|lane=MyLeftLane (the answer to a target prompt) | attack CARD CARD |
     //   activate CARD [target=CARD] (a support's or creature's ability) | pick CARDID|#INDEX (a card-choice window) | end (the client's own end-turn input) | ok (a window's OK button) | wait SECONDS | inspect
     // Test setup only, never in a "real play" script:
-    //   token me|foe CARDID LANE | item ITEMID CARD | draw CARDID | mana N
+    //   token me|foe CARDID LANE | item ITEMID CARD | draw CARDID [me|foe] | mana N [me|foe]
     // CARD is uid:N, avatar:me|foe or id:CARDID:me|foe[:INDEX] (cards on the board or in hand).
     public static class OfflineScriptDiagnostic
     {
@@ -123,13 +123,25 @@ namespace OfflineEngine
                     return "setup uid " + item.NetUid.Id + " equipped " + (item.ItemTarget == wielder.InstanceId);
                 }
                 case "draw":
+                {
+                    PlayerState drawer = w.Length > 2 ? Side(sim, human, w[2]) : human;
                     Setup(sim, human, delegate(ServerEffectUtilities.TriggerGameState gs) {
-                        ServerCardCatalog.CreateCard(gs, int.Parse(w[1]), false, GameZoneName.Deck, 0, CardInsertionType.Top, human.NetId, null, null);
-                        PlayerActions.DrawCards.StaticExecute(gs, human, 1, PlayerActions.DrawCards.DrawDeck.Self, ServerCardCatalog.MoveOperationType.DefaultDraw, false, true, -1); });
+                        ServerCardCatalog.CreateCard(gs, int.Parse(w[1]), false, GameZoneName.Deck, 0, CardInsertionType.Top, drawer.NetId, null, null);
+                        PlayerActions.DrawCards.StaticExecute(gs, drawer, 1, PlayerActions.DrawCards.DrawDeck.Self, ServerCardCatalog.MoveOperationType.DefaultDraw, false, true, -1); });
                     return "setup";
+                }
                 case "mana":
-                    Setup(sim, human, delegate(ServerEffectUtilities.TriggerGameState gs) { PlayerActions.SetMana.StaticExecute(gs, human, int.Parse(w[1])); });
+                {
+                    PlayerState payer = w.Length > 2 ? Side(sim, human, w[2]) : human;
+                    int amount = int.Parse(w[1]);
+                    Setup(sim, human, delegate(ServerEffectUtilities.TriggerGameState gs)
+                    {
+                        // with an explicit side the maximum rises too, so the amount survives that side's next turn start
+                        if (w.Length > 2 && payer.QueryAttribute(AttributeType.MaxMana).Value < amount) payer.SetAttribute(AttributeType.MaxMana, amount);
+                        PlayerActions.SetMana.StaticExecute(gs, payer, amount);
+                    });
                     return "setup";
+                }
                 case "betray":
                 case "choose":
                 {
@@ -259,6 +271,20 @@ namespace OfflineEngine
         private static readonly AttributeType[] Shown = { AttributeType.Taunt, AttributeType.Charge, AttributeType.Breakthrough, AttributeType.Drain,
             AttributeType.Ward, AttributeType.Regenerate, AttributeType.Cover };
 
+        // The client's board state (ENG-114): the hand cards it still tracks and the size of each discard pile list. A card view
+        // that floats after the client stopped tracking it is NOT listed here; check the frame for that.
+        private static string ClientHandAndDiscard()
+        {
+            BoardConductor board = UnityEngine.Object.FindObjectOfType<BoardConductor>();
+            if (board == null || board.BoardState == null) return "client hand ? discard ?";
+            List<string> hand = new List<string>();
+            foreach (Card3D view in BoardState.GatherAllCards(board.BoardState))
+                if (view != null && view.ClientCard != null && view.ClientCard.GameZoneName == GameZoneName.Hand)
+                    hand.Add(view.ClientCard.OwnerNetId.Id + ":" + view.ClientCard.NetUid.Id + (view.gameObject.activeInHierarchy ? "" : "(hidden)"));
+            hand.Sort(StringComparer.Ordinal);
+            return "client hand " + string.Join(",", hand.ToArray()) + " | discard me " + board.BoardState.PlayerGraveyard.Count + " foe " + board.BoardState.OpponentGraveyard.Count;
+        }
+
         private static void Record(Simulation sim, PlayerState human, StringBuilder log, string prefix, int step, string title)
         {
             TurnState t = sim._turnStateStack.Count == 0 ? null : sim._turnStateStack.Peek();
@@ -277,7 +303,7 @@ namespace OfflineEngine
                     foreach (BoardLaneTarget lane in c.LaneTargets) log.Append(' ').Append(lane);
                     foreach (HistoryCard shown in c.DisplayCards) log.Append(" card ").Append(shown.CardId);
                 }
-            log.Append("\nserver ").Append(OfflineStoryDiagnostic.ServerBoard(sim)).Append("\nclient ").Append(OfflineStoryDiagnostic.ClientBoard()).Append('\n');
+            log.Append("\nserver ").Append(OfflineStoryDiagnostic.ServerBoard(sim)).Append("\nclient ").Append(OfflineStoryDiagnostic.ClientBoard()).Append('\n').Append(ClientHandAndDiscard()).Append('\n');
             foreach (PlayerState p in sim.Players)
             {
                 string who = p == human ? "me" : "foe";

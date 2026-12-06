@@ -32,6 +32,35 @@ namespace OfflineEngine
                 int decks = OfflineCheats.UnlockAllDecks(d);
                 Require(decks > 0 && OfflineCheats.UnlockAllDecks(d) == 0 && d.decks.Count == decks, "Unlock all decks granted " + decks + " then not idempotent.");
             });
+            // ENG-113 (Nexus): unlock all cards, the premade decks, then "make all owned cards premium" left every deck at 0/50.
+            // The client counts a deck entry's regular copies only against owned regular copies (DeckCardsOverview).
+            test("cheats-premium-keeps-saved-decks-playable", delegate {
+                OfflineInventoryService.PublishCatalog(config, Path.Combine(output, "native-inventory-catalog.tsv"));
+                OfflinePlayerStateData d = new OfflinePlayerStateData();
+                OfflineCheats.UnlockAllCards(d);
+                Require(OfflineCheats.UnlockAllDecks(d) > 0, "No premade decks to test with.");
+                List<int> sizes = new List<int>();
+                foreach (Inventory.Deck deck in d.decks) { int n = 0; foreach (Inventory.Deck.DeckCard c in deck.cards) n += c.numRegular + c.numPremium; sizes.Add(n); }
+                Require(OfflineCheats.MakeAllPremium(d) > 0, "Premium cheat changed nothing.");
+                for (int k = 0; k < d.decks.Count; k++)
+                {
+                    int n = 0;
+                    foreach (Inventory.Deck.DeckCard c in d.decks[k].cards)
+                    {
+                        n += c.numRegular + c.numPremium;
+                        int i = d.cardIds.IndexOf(c.typeHash);
+                        int regular = i < 0 ? 0 : d.cardCounts[i], premium = i < 0 ? 0 : d.cardPremiumCounts[i];
+                        Require(c.numRegular <= regular && c.numPremium <= premium, "Deck " + d.decks[k].id + ": card " + c.typeHash + " needs " + c.numRegular
+                            + " regular + " + c.numPremium + " premium, owned " + regular + " + " + premium + " (the client shows it missing).");
+                    }
+                    Require(n == sizes[k], "Deck " + d.decks[k].id + " changed size: " + sizes[k] + " -> " + n);
+                }
+                // A profile converted by 1.0.7 or 1.0.8 (decks still regular, no regular copies left): pressing the button again repairs it.
+                foreach (Inventory.Deck deck in d.decks) foreach (Inventory.Deck.DeckCard c in deck.cards) { c.numRegular += c.numPremium; c.numPremium = 0; }
+                Require(OfflineCheats.MakeAllPremium(d) == 0, "Second press converted copies again.");
+                foreach (Inventory.Deck deck in d.decks) foreach (Inventory.Deck.DeckCard c in deck.cards)
+                    Require(c.numRegular == 0, "Deck " + deck.id + " still asks for regular copies after the second press.");
+            });
             test("cheats-free-deck-building-lifts-copy-limits-only-when-on", delegate {
                 OfflineInventoryService.PublishCatalog(config, Path.Combine(output, "native-inventory-catalog.tsv"));
                 OfflinePlayerStateData d = new OfflinePlayerStateData();

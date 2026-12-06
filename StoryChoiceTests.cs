@@ -171,6 +171,82 @@ namespace OfflineEngine
                 }
             });
             OlderSaves(picks, test);
+            // ENG-112: with the match port taken (another program, a reserved range), a match still starts on the next free port,
+            // and the client is told that port (MatchReady.port). Reflection only, so these compile without the fix.
+            test("match-port-taken-the-match-starts-on-the-next-port", delegate {
+                Pick pick = picks.Find(delegate(Pick p) { return !p.Master && p.Choice == 2 && p.Event.ResourceId.UniqueName == "CWC_Act3_Ep5_FactotumTitan"; });
+                Require(pick != null, "SETUP: Factotum Titan's second option is missing.");
+                System.Net.Sockets.TcpListener blocker = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, OfflineNativeMatch.Port);
+                blocker.Start();
+                try
+                {
+                    using (Session s = new Session(pick.Event.ResourceId.Id, false))
+                    {
+                        s.Start(pick.Scenario, 2);
+                        Matching.MatchReady ready = (Matching.MatchReady)typeof(OfflineNativeMatch).GetField("ready", Any).GetValue(null);
+                        Require(ready != null && ready.port != OfflineNativeMatch.Port && ready.port > OfflineNativeMatch.Port && ready.port < OfflineNativeMatch.Port + 20,
+                            "The client was told port " + (ready == null ? "?" : ready.port.ToString()) + " (preferred " + OfflineNativeMatch.Port + ", taken).");
+                        using (System.Net.Sockets.TcpClient client = new System.Net.Sockets.TcpClient())
+                        {
+                            client.Connect(System.Net.IPAddress.Loopback, ready.port);
+                            Require(client.Connected, "Nothing listens on the port the client was told (" + ready.port + ").");
+                        }
+                        s.End(false);
+                    }
+                }
+                finally { blocker.Stop(); }
+            });
+            test("match-port-none-free-gives-a-clear-reason", delegate {
+                MethodInfo open = typeof(OfflineNativeMatch).GetMethod("OpenListener", Any);
+                Require(open != null, "There is no port fallback (OfflineNativeMatch.OpenListener).");
+                int first = OfflineNativeMatch.Port + 200;
+                List<System.Net.Sockets.TcpListener> taken = new List<System.Net.Sockets.TcpListener>();
+                try
+                {
+                    for (int p = first; p < first + 3; p++) { System.Net.Sockets.TcpListener l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, p); l.Start(); taken.Add(l); }
+                    object[] args = new object[] { first, 3, false, 0 };
+                    string reason = null;
+                    try { open.Invoke(null, args); } catch (TargetInvocationException e) { reason = e.InnerException.Message; }
+                    Require(reason != null && reason.Contains(first + "-" + (first + 2)) && reason.Contains("could be opened"), "Three taken ports gave: " + (reason ?? "a listener"));
+                    args = new object[] { first, 4, false, 0 };
+                    TcpNetworkServer server = (TcpNetworkServer)open.Invoke(null, args);
+                    try { Require((int)args[3] == first + 3, "Four tries bound port " + args[3] + ", not " + (first + 3) + "."); }
+                    finally { server.Stop(); }
+                    args = new object[] { first, 3, true, 0 };
+                    server = (TcpNetworkServer)open.Invoke(null, args);
+                    try { Require((int)args[3] < first || (int)args[3] > first + 2, "The last resort bound a taken port " + args[3] + "."); }
+                    finally { server.Stop(); }
+                }
+                finally { foreach (System.Net.Sockets.TcpListener l in taken) l.Stop(); }
+            });
+            // ENG-112: the whole range taken (as with a reserved block of ports): the match still starts on a port the system assigns.
+            test("match-port-range-taken-the-match-starts-on-a-system-port", delegate {
+                Pick pick = picks.Find(delegate(Pick p) { return !p.Master && p.Choice == 2 && p.Event.ResourceId.UniqueName == "CWC_Act3_Ep5_FactotumTitan"; });
+                Require(pick != null, "SETUP: Factotum Titan's second option is missing.");
+                List<System.Net.Sockets.TcpListener> taken = new List<System.Net.Sockets.TcpListener>();
+                try
+                {
+                    for (int p = OfflineNativeMatch.Port; p < OfflineNativeMatch.Port + OfflineNativeMatch.PortTries; p++)
+                    {
+                        System.Net.Sockets.TcpListener l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, p);
+                        try { l.Start(); taken.Add(l); } catch (System.Net.Sockets.SocketException) { }   // already unusable is just as good
+                    }
+                    using (Session s = new Session(pick.Event.ResourceId.Id, false))
+                    {
+                        s.Start(pick.Scenario, 2);
+                        Matching.MatchReady ready = (Matching.MatchReady)typeof(OfflineNativeMatch).GetField("ready", Any).GetValue(null);
+                        Require(ready != null && (ready.port < OfflineNativeMatch.Port || ready.port >= OfflineNativeMatch.Port + OfflineNativeMatch.PortTries),
+                            "The client was told port " + (ready == null ? "?" : ready.port.ToString()) + " with " + OfflineNativeMatch.Port + "-" + (OfflineNativeMatch.Port + OfflineNativeMatch.PortTries - 1) + " taken.");
+                        using (System.Net.Sockets.TcpClient client = new System.Net.Sockets.TcpClient())
+                        {
+                            client.Connect(System.Net.IPAddress.Loopback, ready.port);
+                            Require(client.Connected, "Nothing listens on the port the client was told (" + ready.port + ").");
+                        }
+                        s.End(false);
+                    }
+                }
+                finally { foreach (System.Net.Sockets.TcpListener l in taken) l.Stop(); }
+            });
             test("story-choice-cleanup", delegate {
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
                 Require(OfflineNativeMatch.CurrentSimulation == null, "A test left a match open.");

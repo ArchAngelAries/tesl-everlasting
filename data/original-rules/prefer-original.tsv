@@ -366,3 +366,13 @@ card_id	name	reason
 -427132516	Leaflurker	original Summon with optional target: land first, then the target prompt (Reborn order)
 -1248991397	Back-Alley Footpad	original Summon with optional target: land first, then the target prompt (Reborn order)
 496581115	Gloomlurker	original Summon with optional target: land first, then the target prompt (Reborn order)
+1843354014	Sweet Roll	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+-163092025	Sweet Roll	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+-2068621696	Sweet Roll	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+883559292	Halls of the Dwemer	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+-1308568732	Imperial Camp	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+-355724207	Flesh Atronach	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+322740160	Arcanaeum Librarian	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+1351032432	Thieves Guild Fence	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+735287286	Mantikora	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+2128326289	Blademaster Porcia	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules

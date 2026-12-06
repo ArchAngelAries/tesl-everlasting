@@ -655,7 +655,8 @@ namespace OfflineEngine
                 // Deathrattle transfer) and then MOVE_CARDS of the dying instance into the
                 // Deathrattle zone, which is what removes its board view. Avatar deaths keep
                 // ActionDeath and end the match.
-                bool deferMove = death && !avatar;
+                bool fromHand = card.CurrentGameZoneType == GameZoneType.Hand;
+                bool deferMove = (death && !avatar) || fromHand;
                 HistoryItem item = new HistoryItem { Type = death && avatar ? HistoryType.ActionDeath : HistoryType.ActionMoveCards, ActorCardNetUid = card.NetUid.Id, AssetHash = assetHash };
                 if (gs.Log != null && !deferMove) gs.Log.AddInstant(item);
                 if (death)
@@ -687,6 +688,26 @@ namespace OfflineEngine
                         // Item disposal also runs here (including after silence); firing it again duplicates that ability.
                         if (!card.HasSubtype(CardSubtype.Item))
                             ServerEffectUtilities.TriggerDirectEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.LastGaspTrigger, card, gs.Players));
+                    }
+                }
+                else if (fromHand)
+                {
+                    // ENG-114: the client removes a hand card's view only for a Deathrattle destination (SequenceMoveCards); a Cemetery
+                    // destination leaves it in the hand. So MoveCards at its owner's Deathrattle position first (takes it out of the
+                    // hand), then AddToDiscard with the card at its Cemetery position (lists it in the discard pile). In this order: the
+                    // client's MoveCards removes a discard-pile entry of the same card when the card is no longer tracked on the board,
+                    // which emptied the pile when AddToDiscard came first. The server card stays in the Cemetery, as before.
+                    ServerCardCatalog.MoveToCemetery(gs, card, ServerCardCatalog.MoveOperationType.Untyped);
+                    if (gs.Log != null)
+                    {
+                        HistoryCard moved = card.HistoryCreate_FullStateCard(gs.CardCatalog);
+                        moved.CurrentPosition.GameZoneType = (int)GameZoneType.Deathrattle;
+                        moved.CurrentPosition.GameZoneName = (int)card.FindGameZoneName(GameZoneType.Deathrattle);
+                        item.AffectedCardsArray.Add(moved);
+                        gs.Log.AddInstant(item);
+                        HistoryItem added = new HistoryItem { Type = HistoryType.ActionAddToDiscard, AssetHash = -1 };
+                        added.AffectedCardsArray.Add(card.HistoryCreate_FullStateCard(gs.CardCatalog));
+                        gs.Log.AddInstant(added);
                     }
                 }
                 else ServerCardCatalog.MoveToCemetery(gs, card, ServerCardCatalog.MoveOperationType.Untyped);

@@ -24,8 +24,11 @@ namespace OfflineEngine
     // story tutorial chapters, TutorialScenarioRules.Prepare for campaignData.scenarioName.
     public static class OfflineNativeMatch
     {
-        // The native match listener: 4001, or TESL_MATCH_PORT for a parallel development instance (Paths.ps1, TESL_INSTANCE).
+        // The native match listener's preferred port: 4001, or TESL_MATCH_PORT (a parallel development instance, Paths.ps1).
+        // When it can't be opened, the next free one is used and given to the client in MatchReady.port (ENG-112).
         public static readonly int Port = MatchPort();
+        public const int PortTries = 20;
+        public static int BoundPort { get; private set; }
         private static int MatchPort()
         {
             int port;
@@ -427,7 +430,8 @@ namespace OfflineEngine
             Simulation oldSim = (Simulation)simField.GetValue(network);
             if (oldSim != null) oldSim.Stop();
             if (old != null) old.Stop();
-            TcpNetworkServer server = new TcpNetworkServer(Port);
+            int bound;
+            TcpNetworkServer server = OpenListener(Port, PortTries, true, out bound);
             StoryLaneRules.ResetMatch();
             Simulation sim = new Simulation();
             try
@@ -458,13 +462,51 @@ namespace OfflineEngine
             match.requestId = request.requestId;
             match.encryptionKeyBase64 = Convert.ToBase64String(key);
             match.ip = "127.0.0.1";
-            match.port = Port;
+            match.port = bound; BoundPort = bound;
             match.matchId = Guid.NewGuid().ToString("N");
             CurrentMatchId = match.matchId;
             match.spectatorId = string.Empty;
             match.opponentAvatarName = string.Empty;
-            Debug.Log("OFFLINE NATIVE MATCH: embedded server started for " + CurrentScenarioName + " (event " + CurrentChapterEventId + ", match " + match.matchId + ").");
+            Debug.Log("OFFLINE NATIVE MATCH: embedded server started for " + CurrentScenarioName + " (event " + CurrentChapterEventId + ", match " + match.matchId + ", port " + bound + ").");
             return match;
+        }
+
+        // The match listener on the preferred port, else on the next free one (as the local services server does). A port that
+        // is in use or in a range Windows reserves fails with a SocketException; anything else is not a port problem and is thrown.
+        // ENG-112: the preferred port, then the next ones; Windows often reserves ports in blocks (netsh "excludedportrange"), so
+        // when the whole range fails the last resort (anyPort) is a free port the system assigns.
+        internal static TcpNetworkServer OpenListener(int preferred, int tries, bool anyPort, out int bound)
+        {
+            string first = null, last = null;
+            for (int port = preferred; port < preferred + tries && port < 65536; port++)
+            {
+                try
+                {
+                    TcpNetworkServer server = new TcpNetworkServer(port);
+                    bound = port;
+                    if (port != preferred) Debug.Log("OFFLINE NATIVE MATCH: port " + preferred + " could not be opened (" + first + "); the match listens on 127.0.0.1:" + port + ".");
+                    return server;
+                }
+                catch (System.Net.Sockets.SocketException ex) { last = ex.Message.Trim(); if (first == null) first = last; }
+            }
+            if (anyPort)
+            {
+                try
+                {
+                    System.Net.Sockets.TcpListener probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                    probe.Stop();
+                    TcpNetworkServer server = new TcpNetworkServer(port);
+                    bound = port;
+                    Debug.Log("OFFLINE NATIVE MATCH: ports " + preferred + "-" + (preferred + tries - 1) + " could not be opened (" + first + "); the match listens on 127.0.0.1:" + port + ", a port the system assigned.");
+                    return server;
+                }
+                catch (System.Net.Sockets.SocketException ex) { last = ex.Message.Trim(); }
+            }
+            string text = "No match port could be opened on 127.0.0.1 (" + preferred + "-" + (preferred + tries - 1) + (anyPort ? ", nor one the system assigns" : "") + "): " + (last ?? "no port in range");
+            Debug.LogError("OFFLINE NATIVE MATCH: " + text);
+            throw new InvalidOperationException(text);
         }
 
         // A practice-eligible installed AI deck (CustomDeck.AvailableInPractice), chosen at random.

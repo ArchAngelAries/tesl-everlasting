@@ -59,6 +59,8 @@ namespace OfflineEngine
                 RulesFileTests.Run(config, Test, output);
                 OriginalItemAbilityTests.Run(config, Test);
                 OriginalItemRoutingTests.Run(config, Test);
+                ThroneAlignedTests.Run(config, Test);
+                ItemSummonEffectTests.Run(config, Test);
                 OriginalWhileTests.Run(config, Test);
                 OriginalWhileEquipmentTests.Run(config, Test);
                 OfflineConsumeChoiceTests.Run(config, Test);
@@ -76,6 +78,7 @@ namespace OfflineEngine
                 ProphecyFullLaneTests.Run(config, output, Test);
                 SacrificeValueTests.Run(config, output, Test);
                 ItemSummonSelfTests.Run(config, output, Test);
+                ItemSummonSafeRuleTests.Run(config, Test);
                 QuestGoalTests.Run(config, Test);
                 OfflineCheatTests.Run(config, Test, output);
                 TransformSweepTests.Run(config, Test, output);
@@ -96,6 +99,7 @@ namespace OfflineEngine
                 StoryBranchEvidence.Run(config, Test, output);
                 CampaignProgressTests.Run(config, Test, output);
                 BoneArmorConsumeTests.Run(config, Test);
+                BoneBowTests.Run(config, Test);
                 AdditionalLifecycleTests.Run(config, Test);
                 OfflineLocalProfileTests.Run(output, Test);
                 OfflineDeckCatalogTests.Run(config, Test, output);

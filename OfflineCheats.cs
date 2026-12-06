@@ -58,6 +58,9 @@ namespace OfflineEngine
         }
 
         // Every owned regular copy becomes a premium copy (the collection keeps the same number of copies). Returns copies.
+        // Saved decks follow (ENG-113): the client counts a deck's regular entries only against owned regular copies, so
+        // decks left asking for regular copies showed 0/50 and could not be played. Pressing again repairs decks a
+        // 1.0.7/1.0.8 conversion left behind.
         public static int MakeAllPremium(OfflinePlayerStateData d)
         {
             int changed = 0;
@@ -66,6 +69,11 @@ namespace OfflineEngine
                 if (d.cardCounts[i] <= 0) continue;
                 changed += d.cardCounts[i]; d.cardPremiumCounts[i] += d.cardCounts[i]; d.cardCounts[i] = 0;
             }
+            if (d.decks != null)
+                foreach (SparkleServices.Inventory.Deck deck in d.decks)
+                    if (deck != null && deck.cards != null)
+                        foreach (SparkleServices.Inventory.Deck.DeckCard card in deck.cards)
+                            if (card != null && card.numRegular > 0) { card.numPremium += card.numRegular; card.numRegular = 0; }
             return changed;
         }
 
@@ -302,7 +310,7 @@ namespace OfflineEngine
                                   : "Free deck building off: the usual copy limits apply when you edit a deck."; });
                 freeDecks = turnOn;
             }
-            if (GUILayout.Button("Make all owned cards premium")) Meta(delegate(OfflinePlayerStateData d) { return OfflineCheats.MakeAllPremium(d) + " card copies are premium now."; });
+            if (GUILayout.Button("Make all owned cards premium")) PressMakeAllPremium();
             if (GUILayout.Button("Unlock all titles and card backs")) Meta(delegate(OfflinePlayerStateData d) { return "Unlocked " + OfflineCosmetics.UnlockAll(d) + " titles and card backs (avatars are all unlocked already)."; });
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("<", GUILayout.Width(28))) packSet = (packSet + OfflinePackService.StoreOffers.Length - 1) % OfflinePackService.StoreOffers.Length;
@@ -432,6 +440,30 @@ namespace OfflineEngine
         }
 
         private void Meta(Func<OfflinePlayerStateData, string> change) { Meta(true, change); }
+
+        private void PressMakeAllPremium() { Meta(delegate(OfflinePlayerStateData d) { return OfflineCheats.MakeAllPremium(d) + " card copies are premium now."; }); }
+
+        // Hidden diagnostic (--tesl-offline-native-menu=premium, ENG-113): opens this window and runs the "Make all owned cards
+        // premium" button's own action twice, with a frame of the open window before and after each press, then calls after.
+        internal static System.Collections.IEnumerator DiagnosticPremium(string prefix, Action after)
+        {
+            OfflineCheatMenu menu = UnityEngine.Object.FindObjectOfType<OfflineCheatMenu>();
+            if (menu == null) { Debug.LogError("OFFLINE CHEATS DIAGNOSTIC: no F10 window"); after(); yield break; }
+            menu.open = true;
+            yield return new WaitForSeconds(2f);
+            yield return new WaitForEndOfFrame();
+            OfflineStoryDiagnostic.Capture(prefix + "0-open.png");
+            for (int press = 1; press <= 2; press++)
+            {
+                menu.PressMakeAllPremium();
+                Debug.Log("OFFLINE CHEATS DIAGNOSTIC: make all owned cards premium, press " + press + ": " + menu.status);
+                yield return new WaitForSeconds(2f);
+                yield return new WaitForEndOfFrame();
+                OfflineStoryDiagnostic.Capture(prefix + press + "-pressed.png");
+            }
+            menu.open = false;
+            after();
+        }
 
         // assist: a cheat (the profile loses the "earned the hard way" standing that expansions can show)
         private void Meta(bool assist, Func<OfflinePlayerStateData, string> change)
