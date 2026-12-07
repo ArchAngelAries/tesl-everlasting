@@ -294,6 +294,7 @@ namespace OfflineEngine
             // A Prophecy drawn while a Betray is pending (Blood Sacrament breaks a rune) is played before the Betray goes on.
             if (card.CurrentGameZoneType != GameZoneType.Prophecy && OfflineBetrayRestoration.HasPending(s) != fromBetray) return Reject("5", d);
             bool free = card.CurrentGameZoneType == GameZoneType.Prophecy || fromBetray;
+            bool fromHand = card.CurrentGameZoneType == GameZoneType.Hand && !fromBetray;   // ENG-70: Exalt is offered on these plays only
             int cost = free ? 0 : card.QueryAttribute(AttributeType.ManaCost).Value;
             if (p.QueryAttribute(AttributeType.Mana).Value < cost) return Reject("6", d);
             ServerEffectUtilities.TriggerGameState gs = State(s, t);
@@ -363,8 +364,12 @@ namespace OfflineEngine
                 else ServerEffectUtilities.TriggerWhenCardEntersBoard(gs, card);
             }
             finally { OfflineSummonRestoration.EndPlay(outerPlay); }
-            if (card.HasSubtype(CardSubtype.Creature) || card.HasSubtype(CardSubtype.Support))
+            OfflineAssemble.BeforeSummon(gs, card, s.Players);   // ENG-80: the played creature's own Assemble, before its Summon
+            // ENG-70: an Exalt offer runs first; its Summon is raised with Exalt once the choice is made (OfflineExalt.AfterChoice).
+            bool exaltOffered = fromHand && OfflineExalt.BeginPlay(gs, p, card);
+            if (!exaltOffered && (card.HasSubtype(CardSubtype.Creature) || card.HasSubtype(CardSubtype.Support)))
                 ServerEffectUtilities.TriggerDirectEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Summon, card, s.Players));
+            OfflineWaxWane.AfterPlay(gs, card, s.Players);   // ENG-71: the played creature's own Wax or Wane
             OfflineTurnMechanics.AfterPlay(gs, p, card, s.Players);
             if (card.HasSubtype(CardSubtype.Spell) && !pendingCustomActions.Contains(card)) ActionToCemetery(gs, card);
             OfflineBetrayRestoration.AfterPlay(s, t, card, fromBetray);
@@ -719,6 +724,17 @@ namespace OfflineEngine
             }
         }
 
+        // Creatures, items and supports that should leave the board, without the rest of the death step (avatars end the match there).
+        // True when something left.
+        public static bool DiscardDying(Simulation s)
+        {
+            if (s._turnStateStack.Count == 0) return false;
+            OfflineAuraRestoration.Apply(State(s, s._turnStateStack.Peek()));
+            List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return !card.HasSubtype(CardSubtype.Avatar) && card.ShouldBeDiscarded(s.CardCatalog); });
+            if (dead.Count > 0) DiscardCards(State(s, s._turnStateStack.Peek()), dead, -1, false);
+            return dead.Count > 0;
+        }
+
         public static void ProcessDiscards(Simulation s)
         {
             if (s._turnStateStack.Count == 0) return;
@@ -739,20 +755,40 @@ namespace OfflineEngine
                 if (avatar == null || avatar.CurrentHealth <= 0) continue;
                 int runeHealth = player.QueryAttribute(AttributeType.RuneHealth).Value;
                 if (runeHealth <= 0) continue;
-                while (player.QueryAttribute(AttributeType.NumRunes).Value > 0 && avatar.CurrentHealth <= player.QueryAttribute(AttributeType.NumRunes).Value * runeHealth)
+                // ENG-81: the runes this damage breaks are counted first, so health gained from one break (Varen Aquilarios)
+                // doesn't save a rune the same damage already reached. Without a gain the count is the same as before.
+                int runes = player.QueryAttribute(AttributeType.NumRunes).Value, breaks = 0;
+                while (breaks < runes && avatar.CurrentHealth <= (runes - breaks) * runeHealth) breaks++;
+                for (int broken = 0; broken < breaks; broken++)
                 {
-                    RuneProphecyRestoration.ValidateRunePlayer(player);
+                    // ENG-81: both values live on the avatar card (The Ultimate Heist's debuff, Varen's aura), and a player value
+                    // (a mode rule) counts too. Read before the cull below: Heist's block ends after this rune break.
+                    bool drawBlocked = avatar.QueryAttribute(AttributeType.BlockDrawsFromRuneBreak).Value > 0
+                        || player.QueryAttribute(AttributeType.BlockDrawsFromRuneBreak).Value > 0;
+                    int healthGain = Math.Max(avatar.QueryAttribute(AttributeType.GainHealthFromRuneBreak).Value,
+                        player.QueryAttribute(AttributeType.GainHealthFromRuneBreak).Value);
                     s.HistoryLog.StartEvent(HistoryType.EventRuneBreak, player.NetId, avatar.NetUid, CardNetUid.GetInvalid(), -1);
                     PlayerActions.SetAttribute.StaticExecute(s.HistoryLog, player, AttributeType.NumRunes, player.QueryAttribute(AttributeType.NumRunes).Value - 1);
                     PlayerActions.SetAttribute.StaticExecute(s.HistoryLog, player, AttributeType.NumRunesLost, player.QueryAttribute(AttributeType.NumRunesLost).Value + 1);
                     OfflineTitleFeats.RuneBroken(player.NetId.Id); // The Runebreaker: one count per actual break
-                    ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardBreaksRune, avatar, avatar.LastDamagedByCard, s.Players));
+                    // ENG-123: the original rules read the avatar whose rune broke as the event's target (Dawnstar Healer, Relentless Raider,
+                    // Ulfric's Housecarl, Widow Daedra: "an enemy rune"; Moonstone Relic: the target's player is the opponent) and the card
+                    // that broke it as the inciter (Haafingar Marauder: "a friendly creature destroys an enemy rune"). The roles were swapped.
+                    // Native DestroyRunes passes the avatar as both; with no damage source the avatar is the inciter here too.
+                    ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardBreaksRune, avatar.LastDamagedByCard ?? avatar, avatar, s.Players));
                     // Beast Form: a broken rune (either player's) turns werewolves on the board into their beast form, as the
                     // native DestroyRunes action fires it (PlayerActions) and Reborn does on a rune break (capture 2026-11-05:
                     // CHANGE_CARD right after the rune trigger). Owner 2026-11-06: werewolves never transformed.
                     ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenBeastFormChange, avatar, avatar, s.Players));
                     foreach (ServerCard card in s.CardCatalog.GatherDynamicCardList()) card.CullExpiredEnchantments(CullEnchantmentReason.AfterRuneBreak, gs);
-                    if (player.QueryAttribute(AttributeType.BlockDrawsFromRuneBreak).Value <= 0)
+                    // ENG-81: Varen Aquilarios: "you gain 5 health instead of drawing a card" (its own trigger shows the heal).
+                    // A Heist block on the same rune still takes no card; the gain doesn't depend on it.
+                    if (healthGain > 0)
+                    {
+                        CardActions.Heal.StaticExecute(gs, avatar, new List<ServerCard> { avatar }, healthGain, -1, false, false);
+                        ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenHealthGainedOffRuneBreak, avatar, avatar, s.Players));
+                    }
+                    else if (!drawBlocked)
                         t.EffectTriggerQueues.CardDrawInterrupt.Add(new ServerEffectUtilities.CardInterruptContext { PlayerId = player.NetId, FromRuneBreak = true, RequireProphecyToPlay = true, IgnoreManaCostRestrictions = true, AssetHash = -1 });
                     s.HistoryLog.EndEvent();
                 }

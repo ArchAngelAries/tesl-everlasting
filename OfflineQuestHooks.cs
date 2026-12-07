@@ -11,8 +11,6 @@ namespace OfflineEngine
     {
         public static void Install(Harmony harmony)
         {
-            harmony.Patch(AccessTools.Method(typeof(CardActions.PayExaltCost), "Execute"), new HarmonyMethod(typeof(OfflineQuestHooks).GetMethod("ExaltPrefix")),
-                new HarmonyMethod(typeof(OfflineQuestHooks).GetMethod("ExaltPostfix")), null, null, null);
             harmony.Patch(AccessTools.Method(typeof(PlayerActions.DrawCards), "Execute"), new HarmonyMethod(typeof(OfflineQuestHooks).GetMethod("DrawPrefix")),
                 new HarmonyMethod(typeof(OfflineQuestHooks).GetMethod("DrawPostfix")), null, null, null);
             harmony.Patch(AccessTools.Method(typeof(PlayerActions.CreateToken), "Execute"), new HarmonyMethod(typeof(OfflineQuestHooks).GetMethod("AundaePrefix")),
@@ -26,52 +24,8 @@ namespace OfflineEngine
                 new HarmonyMethod(typeof(OfflineQuestHooks).GetMethod("FleshSummonBuffPostfix")), null, null, null);
         }
 
-        // Exalt is paid by the native PayExaltCost action: one exalted card per target that the native loop reaches.
-        // With UseRing the native loop stops at the first target whose owner is missing or whose ring use fails
-        // (UseRing.StaticExecute: CanUseRing or RingUsesLeft present and <= 0; a success sets CanUseRing to 0), so the
-        // prefix mirrors that loop on the state before the action and the postfix counts only the reached targets
-        // (Astra/Luna analysis, T-4; native CardActions.PayExaltCost.Execute, PlayerActions.UseRing.StaticExecute).
-        public static void ExaltPrefix(CardActions.PayExaltCost __instance, CardActionArguments __0, out List<ServerCard> __state)
-        {
-            __state = null;
-            ServerEffectUtilities.TriggerGameState gs = __0.TriggerGameState;
-            if (gs.ActiveQuests == null || gs.ActiveQuests.Count == 0 || __0.ValidTargetList == null) return;
-            __state = ExaltReached(__instance.UseRing, gs.Players, __0.ValidTargetList);
-        }
-
-        public static List<ServerCard> ExaltReached(bool useRing, List<PlayerState> players, List<ServerCard> targets)
-        {
-            List<ServerCard> reached = new List<ServerCard>();
-            List<PlayerState> ringUsed = new List<PlayerState>();
-            foreach (ServerCard target in targets)
-            {
-                if (useRing)
-                {
-                    PlayerUniqueId owner = target.OwnerNetId;
-                    PlayerState player = players.Find(delegate(PlayerState x) { return x.NetId == owner; });
-                    if (player == null || ringUsed.Contains(player) || !RingAvailable(player)) break;
-                    ringUsed.Add(player);
-                }
-                reached.Add(target);
-            }
-            return reached;
-        }
-
-        private static bool RingAvailable(PlayerState player)
-        {
-            PlayerAttributeQueryResult can = player.QueryAttribute(AttributeType.CanUseRing);
-            if (can.HasAttribute && can.Value <= 0) return false;
-            PlayerAttributeQueryResult left = player.QueryAttribute(AttributeType.RingUsesLeft);
-            return !(left.HasAttribute && left.Value <= 0);
-        }
-
-        public static void ExaltPostfix(CardActionArguments __0, List<ServerCard> __state)
-        {
-            if (__state == null) return;
-            ServerEffectUtilities.TriggerGameState gs = __0.TriggerGameState;
-            foreach (ServerCard card in __state)
-                ActiveQuestUtilities.ExecuteCardQuestEvent(QuestGoalType.ExaltCount, gs, card, card, 1);
-        }
+        // Exalt (ENG-70): no hook. The cards' own Exalt rules count ExaltCount once per Exalt; counting PayExaltCost
+        // here as well made a paid Exalt count twice.
 
         // "Extra" cards are draws by card effects. Turn-start, mulligan and rune draws use DrawCards.StaticExecute directly.
         public static void DrawPrefix(PlayerActionArguments __0, out Dictionary<PlayerState, int> __state)

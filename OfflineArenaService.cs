@@ -38,6 +38,9 @@ namespace OfflineEngine
             public Dictionary<int, List<CardSubtype>> CardColors = new Dictionary<int, List<CardSubtype>>();
             public List<int> Opponents = new List<int>(), Avatars = new List<int>(), Bosses = new List<int>();
             public List<CardLaneType> Lanes = new List<CardLaneType>();
+            // ENG-121: the portraits a match can show: an opponent deck's ValidAvatars, a boss scenario's AiOpponent.
+            public Dictionary<int, List<int>> DeckAvatars = new Dictionary<int, List<int>>();
+            public Dictionary<int, int> BossAvatars = new Dictionary<int, int>();
         }
 
         // Main thread, once the configuration has loaded.
@@ -65,6 +68,19 @@ namespace OfflineEngine
             foreach (CustomDeck deck in config.CustomDecks) if (deck != null && deck.Production && deck.AvailableInArena && deck.Decks.Count > 0) c.Opponents.Add(deck.ResourceId.Id);
             foreach (AiOpponent ai in config.AiOpponents) if (ai != null) c.Avatars.Add(ai.ResourceId.Id);
             foreach (UniqueResourceReference boss in config.SoloArenaData.BossScenarios) if (GameManager.Instance.FindScenario(boss.resourceId) != null) c.Bosses.Add(boss.resourceId);
+            foreach (int id in c.Opponents)
+            {
+                CustomDeck deck = config.CustomDecks.Find(delegate(CustomDeck x) { return x != null && x.ResourceId.Id == id; });
+                List<int> valid = new List<int>();   // a missing deck (a mod, a removed deck) gets none
+                if (deck != null && deck.ValidAvatars != null)
+                    foreach (UniqueResourceReference v in deck.ValidAvatars) if (v != null && c.Avatars.Contains(v.resourceId) && !valid.Contains(v.resourceId)) valid.Add(v.resourceId);
+                c.DeckAvatars[id] = valid;
+            }
+            foreach (int id in c.Bosses)
+            {
+                Scenario scenario = GameManager.Instance.FindScenario(id);
+                if (scenario != null && scenario.AiOpponent != null && c.Avatars.Contains(scenario.AiOpponent.resourceId)) c.BossAvatars[id] = scenario.AiOpponent.resourceId;
+            }
             foreach (CardLaneType lane in config.SoloArenaData.PossibleLanes)
                 if (lane == CardLaneType.Default || lane == CardLaneType.Stealth || Array.IndexOf(StoryLaneRules.Supported, lane) >= 0) c.Lanes.Add(lane);
             if (c.Lanes.Count == 0) c.Lanes.Add(CardLaneType.Stealth);
@@ -153,7 +169,10 @@ namespace OfflineEngine
             foreach (string type in new string[] { Solo, Versus })
             {
                 Arena.ArenaClientInstance run = Run(d, type);
-                if (run != null && (!run.isCompleted || run.hasRewards)) data.instances.Add(run);
+                if (run == null || (run.isCompleted && !run.hasRewards)) continue;
+                RepairAvatars(run.matches);
+                if (type == Solo && !run.isCompleted && run.phase == Arena.ArenaPhase.MatchSelection) OpenLadder(run.matches);
+                data.instances.Add(run);
             }
             return data;
         }
@@ -196,7 +215,7 @@ namespace OfflineEngine
             throw new InvalidOperationException("No arena draft cards for class " + run.selectedClassTypeHash);
         }
 
-        private static List<Arena.ArenaClientMatch> Ladder()
+        internal static List<Arena.ArenaClientMatch> Ladder()
         {
             List<Arena.ArenaClientMatch> matches = new List<Arena.ArenaClientMatch>();
             for (int i = 0; i < Matches; i++)
@@ -206,19 +225,35 @@ namespace OfflineEngine
                 match.deckTypeHash = content.Opponents.Count == 0 ? 0 : content.Opponents[Rnd(content.Opponents.Count)];
                 match.avatarTypeHash = content.Avatars.Count == 0 ? 0 : content.Avatars[Rnd(content.Avatars.Count)];
                 match.scenarioTypeHash = i == Matches - 1 && content.Bosses.Count > 0 ? content.Bosses[Rnd(content.Bosses.Count)] : UniqueResourceId.GetInvalid().Id;
+                match.avatarTypeHash = CoinAvatar(content, match, true);
                 match.scenarioModifierTypeHash = UniqueResourceId.GetInvalid().Id;
                 match.featuredMatchTypeHash = UniqueResourceId.GetInvalid().Id;
                 match.laneTypeHash1 = (int)CardLaneType.Default;
                 match.laneTypeHash2 = (int)content.Lanes[Rnd(content.Lanes.Count)];
-                match.canSelect = i == 0;
                 matches.Add(match);
             }
+            OpenLadder(matches);
             return matches;
+        }
+
+        // ENG-116: the client lets the player pick any opponent coin whose match has canSelect (SoloArena.UpdateOpponentCoins,
+        // HandleOpponentCoinPressed), and keeps the boss coin locked while the boss match has neither canSelect nor completed
+        // (IsBossLocked). So every non-boss match not won yet is open, in any order; the boss (the last orderIndex) opens once
+        // all the others are won. Worked out from the run's results alone, so runs saved by older versions (one match open at a
+        // time) open the same way when they are next served or played.
+        public static void OpenLadder(List<Arena.ArenaClientMatch> matches)
+        {
+            if (matches == null || matches.Count == 0) return;
+            int boss = matches.Count - 1;
+            bool othersWon = true;
+            foreach (Arena.ArenaClientMatch m in matches) if (m != null && m.orderIndex != boss && !m.completed) othersWon = false;
+            foreach (Arena.ArenaClientMatch m in matches)
+                if (m != null) m.canSelect = !m.completed && (m.orderIndex != boss || othersWon);
         }
 
         // Versus Arena: one open entry (the client queues matches[0].orderIndex) that accumulates the run's record;
         // every game is against a fresh random AI opponent on Field + Shadow lanes.
-        private static List<Arena.ArenaClientMatch> VersusMatches()
+        internal static List<Arena.ArenaClientMatch> VersusMatches()
         {
             Arena.ArenaClientMatch match = new Arena.ArenaClientMatch();
             match.orderIndex = 0; match.canSelect = true;
@@ -229,10 +264,49 @@ namespace OfflineEngine
             return new List<Arena.ArenaClientMatch> { match };
         }
 
-        private static void NextVersusOpponent(Arena.ArenaClientMatch match)
+        internal static void NextVersusOpponent(Arena.ArenaClientMatch match)
         {
             match.deckTypeHash = content.Opponents.Count == 0 ? 0 : content.Opponents[Rnd(content.Opponents.Count)];
             match.avatarTypeHash = content.Avatars.Count == 0 ? 0 : content.Avatars[Rnd(content.Avatars.Count)];
+            match.avatarTypeHash = CoinAvatar(content, match, true);
+        }
+
+        // ENG-121: the coin shows matches[i].avatarTypeHash (ArenaUtils.GetAvatarImage, for the boss coin too); the match shows
+        // one of the deck's ValidAvatars, or a boss scenario's own AiOpponent where it has one (else it too is named by its deck). The coin's avatar is one the match can show:
+        // kept when it already is, else one of them (a random one for a new ladder, the first when a saved run is repaired).
+        private static int CoinAvatar(ArenaContent c, Arena.ArenaClientMatch m, bool pick)
+        {
+            int boss;
+            if (c.BossAvatars.TryGetValue(m.scenarioTypeHash, out boss)) return boss;   // a boss without its own opponent is named by its deck
+            List<int> valid;
+            if (!c.DeckAvatars.TryGetValue(m.deckTypeHash, out valid) || valid.Count == 0 || valid.Contains(m.avatarTypeHash)) return m.avatarTypeHash;
+            return pick ? valid[Rnd(valid.Count)] : valid[0];
+        }
+
+        // Runs saved by 1.0.9 or older drew the coin's avatar apart from its deck: only avatarTypeHash changes, nothing else.
+        public static void RepairAvatars(List<Arena.ArenaClientMatch> matches)
+        {
+            ArenaContent c = content;
+            if (c == null || matches == null) return;
+            foreach (Arena.ArenaClientMatch m in matches) if (m != null) m.avatarTypeHash = CoinAvatar(c, m, false);
+        }
+
+        // The match side: the AI shows the coin's avatar whenever the match may show it (a deck with several ValidAvatars,
+        // a boss scenario's own opponent), and a boss is named by its opponent. Returns the avatar applied, else 0.
+        public static int ApplyCoinAvatar(GameConfiguration config, CcgRpc.PlayerDescription player, CustomDeck deck, Arena.ArenaClientMatch m, Scenario bossScenario)
+        {
+            int coin = m.avatarTypeHash;
+            if (bossScenario != null && (bossScenario.AiOpponent == null || bossScenario.AiOpponent.resourceId == UniqueResourceId.GetInvalid().Id)) bossScenario = null;   // named by its deck
+            bool allowed = bossScenario != null ? bossScenario.AiOpponent.resourceId == coin
+                : deck != null && deck.ValidAvatars != null && deck.ValidAvatars.Exists(delegate(UniqueResourceReference v) { return v != null && v.resourceId == coin; });
+            AiOpponent ai = allowed ? config.AiOpponents.Find(delegate(AiOpponent x) { return x != null && x.ResourceId.Id == coin; }) : null;
+            if (ai == null) return 0;
+            player.AiOpponentId = coin;
+            int i = player.InventoryTypes.IndexOf("avatar");
+            if (i >= 0) player.InventoryValues[i] = ai.ResourceId.UniqueName;
+            else { player.InventoryTypes.Add("avatar"); player.InventoryValues.Add(ai.ResourceId.UniqueName); }
+            if (bossScenario != null && !string.IsNullOrEmpty(ai.DisplayNameKey.RawKey)) player.PlayerName = ai.DisplayNameKey.RawKey;
+            return coin;
         }
 
         // Arena ranks (profile ArenaRankItem: ratings "soloArena" / "versusArena", 9 Pit Dog .. 1 Grand Champion).
@@ -305,8 +379,7 @@ namespace OfflineEngine
             else match.losses++;
             int wins = 0, losses = 0;
             foreach (Arena.ArenaClientMatch m in run.matches) { wins += m.wins; losses += m.losses; }
-            Arena.ArenaClientMatch next = run.matches.Find(delegate(Arena.ArenaClientMatch x) { return !x.completed; });
-            if (next != null) next.canSelect = true;
+            OpenLadder(run.matches);
             if (wins >= Matches || losses >= MaxLosses) Finish(d);
         }
 
@@ -357,9 +430,11 @@ namespace OfflineEngine
             deck = null; match = null;
             Arena.ArenaClientInstance run = Run(d, type);
             if (run == null || run.isCompleted || run.phase != Arena.ArenaPhase.MatchSelection) return false;
+            if (type == Solo) OpenLadder(run.matches);
+            RepairAvatars(run.matches);
             match = run.matches.Find(delegate(Arena.ArenaClientMatch x) { return x.orderIndex == orderIndex; });
             deck = new List<int>(run.cardTypeHashes);
-            return match != null && !match.completed;
+            return match != null && !match.completed && (type != Solo || match.canSelect);   // a locked boss can't be started
         }
     }
 }

@@ -196,7 +196,10 @@ namespace OfflineEngine
                 return JsonUtility.ToJson(response); });
             services.Register("inventory/deleteDeck", delegate(string m, string p, string body) {
                 Inventory.InventoryDeleteDeckRequest request = JsonUtility.FromJson<Inventory.InventoryDeleteDeckRequest>(body);
-                if (request != null) state.Mutate(delegate(OfflinePlayerStateData d) { d.decks.RemoveAll(delegate(Inventory.Deck x) { return x.id == request.deckId; }); });
+                // The first deck with that id: the one the client finds and shows. A second deck with the same id is kept.
+                if (request != null) state.Mutate(delegate(OfflinePlayerStateData d) {
+                    int index = d.decks.FindIndex(delegate(Inventory.Deck x) { return x.id == request.deckId; });
+                    if (index >= 0) d.decks.RemoveAt(index); });
                 return JsonUtility.ToJson(new HTTPUtils.BaseResult { resultCode = ResultCode.Ok }); });
         }
 

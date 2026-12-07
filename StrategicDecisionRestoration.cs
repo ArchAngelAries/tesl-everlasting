@@ -285,11 +285,15 @@ namespace OfflineEngine
             Card card = GameManager.Instance.GetCard(actor.CardId);
             if (card != null && card.TriggeredEffects != null)
                 foreach (TriggeredEffect trigger in card.TriggeredEffects)
-                    if ((trigger.CustomUiType != CustomCardUiType.None && trigger.CustomUiType != CustomCardUiType.TargetCemetery) || trigger.SecretTarget) return false;
+                    if ((trigger.CustomUiType != CustomCardUiType.None && trigger.CustomUiType != CustomCardUiType.TargetCemetery && !ExaltOffer(trigger)) || trigger.SecretTarget) return false;
             return card != null && card.PlayRequirements != null && card.ActionPlayInformation != null
                 && (actor.CurrentGameZoneType == GameZoneType.Prophecy || actor.CurrentGameZoneType == GameZoneType.Betray
                     || actor.CanAffordCard(self.QueryAttribute(AttributeType.Mana).Value));
         }
+
+        // ENG-70: the Exalt offer is answered like any card choice (Confirm), and it is only made when it can be paid.
+        private static bool ExaltOffer(TriggeredEffect trigger)
+        { return trigger.TriggerType == EffectTriggerType.PrepareExalt || trigger.TriggerType == EffectTriggerType.PrepareExaltWithRing; }
 
         private static bool UsefulRing(Simulation sim, PlayerState self, PlayerState enemy)
         {
@@ -319,15 +323,61 @@ namespace OfflineEngine
                 if (definition.TriggeredEffects != null)
                     foreach (TriggeredEffect trigger in definition.TriggeredEffects)
                     {
-                        if ((trigger.CustomUiType != CustomCardUiType.None && trigger.CustomUiType != CustomCardUiType.TargetCemetery) || trigger.SecretTarget) { custom = true; break; }
+                        if ((trigger.CustomUiType != CustomCardUiType.None && trigger.CustomUiType != CustomCardUiType.TargetCemetery && !ExaltOffer(trigger)) || trigger.SecretTarget) { custom = true; break; }
                         if (trigger.TriggerType == EffectTriggerType.Summon) summonValue += ScoreEffects(sim, card, null, self, enemy, trigger.EffectGroup);
                     }
                 if (custom || summonValue < -1000000) continue;
                 GameZone board = sim.CardCatalog.FindGameZone(self.NetId, card.FindGameZoneName(GameZoneType.Board));
                 if (board == null) continue;
-                foreach (ICardLane lane in board.LaneList) if (!lane.IsLaneFull()) return true;
+                // ENG-115: only when the play the ring unlocks would be chosen. ChooseDecision passes rather than make a play
+                // scoring 0 or less, so a ring spent on one was followed by ending the turn.
+                if (RingPlayScore(sim, card, definition, board, self, enemy) > 0) return true;
             }
             return false;
+        }
+
+        // GatherPlays' score for the card's best target and lane, without the checks that need its command (it can't be
+        // afforded yet, so it has none).
+        private static double RingPlayScore(Simulation sim, ServerCard card, Card definition, GameZone board, PlayerState self, PlayerState enemy)
+        {
+            bool creature = card.HasSubtype(CardSubtype.Creature);
+            double laneScore = double.NegativeInfinity;
+            for (int lane = 0; lane < board.LaneList.Count; lane++)
+                if (!board.LaneList[lane].IsLaneFull())
+                    laneScore = Math.Max(laneScore, creature ? CardValue(card) + 8 + LaneTempo(sim, card, self, enemy, lane) : 0);
+            if (double.IsNegativeInfinity(laneScore)) return laneScore;
+            int level = self.GetActionLevel(card.CardId);
+            PlayCardAbility ability = definition.ActionPlayInformation.Count > level ? definition.ActionPlayInformation[level] : null;
+            List<ServerCard> targets = new List<ServerCard>();
+            List<BoardLaneTarget> laneTargets = new List<BoardLaneTarget>();
+            if (ability != null)
+            {
+                foreach (CardNetUid uid in CommandRestoration.SpellTargets(sim.CardCatalog, card, ability.PlayTargetingType, ability.EffectGroup.Effects,
+                    ability.TargetSelectors, sim.Players, ability.IsDamageOnly, false))
+                {
+                    ServerCard target = Find(sim, uid.Id);
+                    if (Visible(target, self)) targets.Add(target);
+                }
+                laneTargets.AddRange(CommandRestoration.LaneTargets(sim.CardCatalog, card, ability.PlayTargetingType, ability.TargetSelectors, self, enemy));
+            }
+            if (targets.Count == 0) targets.Add(null);
+            if (laneTargets.Count == 0) laneTargets.Add(BoardLaneTarget.None);
+            double best = double.NegativeInfinity;
+            foreach (ServerCard target in targets)
+                foreach (BoardLaneTarget laneTarget in laneTargets)
+                {
+                    double score = laneScore;
+                    if (ability != null) score += ScoreEffects(sim, card, target, self, enemy, ability.EffectGroup, Lane(self, enemy, laneTarget));
+                    if (definition.TriggeredEffects != null)
+                        foreach (TriggeredEffect trigger in definition.TriggeredEffects)
+                            if (trigger.TriggerType == EffectTriggerType.Summon && trigger.CustomUiType == CustomCardUiType.None)
+                                score += ScoreEffects(sim, card, target, self, enemy, trigger.EffectGroup);
+                    best = Math.Max(best, score);
+                }
+            if (creature)
+                best += 0.5 * (TriggerValue(sim, card, EffectTriggerType.Pilfer, self, enemy) + TriggerValue(sim, card, EffectTriggerType.Slay, self, enemy)
+                    + TriggerValue(sim, card, EffectTriggerType.Veteran, self, enemy) + TriggerValue(sim, card, EffectTriggerType.LastGaspTrigger, self, enemy));
+            return best - Math.Max(0, card.QueryAttribute(AttributeType.ManaCost).Value) * 0.25;
         }
 
         public static double ScoreAttack(ServerCard attacker, ServerCard defender, ServerCard enemyAvatar)

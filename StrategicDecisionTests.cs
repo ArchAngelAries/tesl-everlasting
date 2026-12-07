@@ -80,6 +80,30 @@ namespace OfflineEngine
                     Require(f.Choose().Type == CcgRpc.DecisionType.NoCommand, "AI ignored native available mana.");
                 }
             });
+            // ENG-115: the ring only when the play it unlocks would be made; a ring spent on a play that scores 0 or less
+            // was followed by ending the turn.
+            test("strategic-ring-only-for-a-play-it-would-make", delegate {
+                using (Fixture f = new Fixture(config))
+                {
+                    ServerCard ours = f.Creature(f.One, 0, 3, 3);
+                    for (int n = 0; n < ours.QueryAttribute(AttributeType.NumAttacksPerTurn).Value; n++) ours.IncrementActionCount();
+                    ServerCard bolt = f.Create("Firebolt", GameZoneName.Hand, 0, f.One);
+                    f.One.SetAttribute(AttributeType.CanUseRing, 1); f.One.SetAttribute(AttributeType.RingUsesLeft, 3);
+                    f.One.SetAttribute(AttributeType.Mana, 1);
+                    Require(f.Choose().Type == CcgRpc.DecisionType.NoCommand,
+                        "AI would play Firebolt on its own creature (the setup is wrong: that play must not be chosen).");
+                    f.One.SetAttribute(AttributeType.Mana, 0);
+                    Require(f.Choose().Type == CcgRpc.DecisionType.NoCommand,
+                        "AI used the ring for Firebolt, whose only target is its own creature, and would then end its turn.");
+                    Require(f.One.QueryAttribute(AttributeType.RingUsesLeft).Value == 3 && bolt.CurrentGameZoneName == GameZoneName.Hand,
+                        "The chooser changed the state.");
+                    f.Creature(f.Two, 1, 2, 2);
+                    Require(f.Choose().Type == CcgRpc.DecisionType.UseRing, "AI did not use the ring for Firebolt once a foe's 2/2 is a target.");
+                    f.One.SetAttribute(AttributeType.Mana, 1);
+                    Decision play = f.Choose();
+                    Require(play.Type == CcgRpc.DecisionType.Play && play.ActorCardNetUid == bolt.NetUid.Id, "The play the ring unlocked was not made.");
+                }
+            });
             test("strategic-lane-tempo-and-hidden-information-invariance", delegate {
                 using (Fixture f = new Fixture(config))
                 {

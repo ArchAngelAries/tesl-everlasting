@@ -134,6 +134,8 @@ namespace OfflineEngine
                 new HarmonyMethod(typeof(OfflineMods).GetMethod("GetTextPrefix")), null, null, null, null);
             harmony.Patch(AccessTools.Method(typeof(LocalizationManager), "TryGetText"),
                 new HarmonyMethod(typeof(OfflineMods).GetMethod("TryGetTextPrefix")), null, null, null, null);
+            // ENG-118: new mod cards get a board-safe art frame on the Board layout (no effect without mod cards).
+            OfflineModBoardFrame.Install(harmony);
         }
 
         // Once per process, before the inventory catalog and rules are published. Returns cards added.

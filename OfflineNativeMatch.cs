@@ -41,6 +41,8 @@ namespace OfflineEngine
         private static string reservedId;
         private static Matching.ClientMatchRequest pending;
         private static Matching.MatchReady ready;
+        private static Matching.MatchReady pushReady;   // ENG-122: the started match, until "matchready" is pushed
+        private static float pushArmedAt;
         private static string failure;
         private static readonly ManualResetEvent settled = new ManualResetEvent(false);
         private static bool engineInstalled;
@@ -118,7 +120,7 @@ namespace OfflineEngine
             lock (gate)
             {
                 reservedId = Guid.NewGuid().ToString();
-                pending = null; ready = null; failure = null; settled.Reset();
+                pending = null; ready = null; pushReady = null; failure = null; settled.Reset();
                 result.requestId = reservedId;
             }
             result.resultCode = ResultCode.Ok;
@@ -179,11 +181,38 @@ namespace OfflineEngine
         private static string Cancel(string method, string path, string body)
         {
             // A server started for this request but never joined is torn down on the main thread.
-            lock (gate) { pending = null; reservedId = null; ready = null; teardownRequested = true; }
+            lock (gate) { pending = null; reservedId = null; ready = null; pushReady = null; teardownRequested = true; }
             return JsonUtility.ToJson(new HTTPUtils.BaseResult { resultCode = ResultCode.Ok });
         }
 
         private static string Error(ResultCode code) { return JsonUtility.ToJson(new HTTPUtils.BaseResult { resultCode = code }); }
+
+        // ENG-122: the online server pushed "matchready" (PubSub) as soon as a match was made; the client's own refresh poll,
+        // at least 3 s after add (Matching.cs), pushes the same message. Pushed here, on the main thread, once the client has
+        // handled the add answer (Matching._addRequest is null again) and only for our "offline-local" pool, so a match starts
+        // about 3 s sooner. A failed start arms nothing; a second press or a cancel disarms it (Reserve, Cancel); a client that
+        // misses the push still starts on its refresh, which is answered as before.
+        private static readonly FieldInfo addRequestField = AccessTools.Field(typeof(Matching), "_addRequest");
+        private static void PushReady()
+        {
+            Matching.MatchReady push;
+            lock (gate) push = pushReady;
+            if (push == null) return;
+            ServicesManager services = Pixelplacement.Singleton<ServicesManager>.Instance;
+            Matching matching = services == null ? null : services.Matching;
+            if (matching == null || addRequestField == null) return;
+            if (Time.realtimeSinceStartup - pushArmedAt > 30f)
+            {
+                lock (gate) if (pushReady == push) pushReady = null;
+                Debug.Log("OFFLINE NATIVE MATCH: matchready not pushed (the add answer was not handled within 30 s); the refresh poll starts the match.");
+                return;
+            }
+            if (addRequestField.GetValue(matching) != null) return;   // the add answer is not handled yet
+            lock (gate) { if (pushReady != push) return; pushReady = null; }
+            if (matching.CurrentMatchRequestId != push.requestId || matching.CurrentMatchPool != "offline-local" || matching.CurrentMatchReady != null) return;
+            Debug.Log("OFFLINE NATIVE MATCH: matchready pushed for " + push.requestId + ".");
+            PubSub.CreatePushNotification("matchready", JsonUtility.ToJson(push));
+        }
 
         // Main thread, once per frame.
         internal static void Pump()
@@ -195,9 +224,11 @@ namespace OfflineEngine
                 Matching.MatchReady started = null; string error = null;
                 try { started = StartServer(request); }
                 catch (Exception ex) { error = ex.Message; Debug.LogError("OFFLINE NATIVE MATCH: start failed: " + ex); }
-                lock (gate) { ready = started; failure = error; }
+                lock (gate) { ready = started; pushReady = started; failure = error; }
+                pushArmedAt = Time.realtimeSinceStartup;
                 settled.Set();
             }
+            PushReady();
             if (CurrentSimulation != null && !resultRecorded) OfflineTitleFeats.Sample(CurrentSimulation); // per-game title feats
             RecordResultOnce();
             bool teardown;
@@ -392,6 +423,9 @@ namespace OfflineEngine
                     // As the client's own local match: the AI shows one of the deck's valid avatars.
                     CustomDeckUtilities.SetAIAvatarData(user.CustomDeck, info.RandomNumberGenerator, practiceOpponent);
                     user.CustomDeck.PlayerName = AiNameKey(config, practiceOpponent, user.CustomDeck.AiOpponentId);
+                    // ENG-121: the arena AI shows the avatar its table coin shows.
+                    if (arena && OfflineArenaService.ApplyCoinAvatar(config, user.CustomDeck, practiceOpponent, arenaMatch, boss ? scenario : null) != 0 && !boss)
+                        user.CustomDeck.PlayerName = AiNameKey(config, practiceOpponent, user.CustomDeck.AiOpponentId);
                     if (!aiDeckNamed && !arena) LibraryDeck(config, user.CustomDeck, practiceOpponent, request, versus ? "versus" : casual ? "casual" : eventBattle ? "event" : "practice", plan);
                     if (mode != null && !string.IsNullOrEmpty(mode.OpponentName)) user.CustomDeck.PlayerName = mode.OpponentName;
                     if (eventBattle && !string.IsNullOrEmpty(plan.OpponentName)) user.CustomDeck.PlayerName = plan.OpponentName;
@@ -641,10 +675,42 @@ namespace OfflineEngine
             Deck built = new Deck();
             built.Name = saved.DisplayName;
             built.AvatarCardId = OrdinaryMatchRules.BaseAvatarId;
-            foreach (SparkleServices.Inventory.Deck.DeckCard card in saved.cards)
-                for (int n = 0; n < card.numRegular + card.numPremium; n++) built.AddCard(card.typeHash);
+            AddSavedCards(built, saved, true);
             return built;
         }
+
+        // ENG-50: a saved deck can hold a card the game doesn't have now (its mod is off or removed). The match plays without
+        // it, never with another card in its place, and only if the cards that are left are enough for the mode. Decks with
+        // nothing missing are left to the client's own checks, as before. The saved deck is not changed.
+        internal sealed class InvalidDeckException : Exception { public InvalidDeckException(string message) : base(message) { } }
+
+        private static void AddSavedCards(Deck built, SparkleServices.Inventory.Deck saved, bool eventBattle)
+        {
+            int cards = 0, missing = 0;
+            HashSet<CardSubtype> attributes = new HashSet<CardSubtype>();
+            foreach (SparkleServices.Inventory.Deck.DeckCard entry in saved.cards)
+            {
+                int copies = entry.numRegular + entry.numPremium;
+                Card card = GameManager.Instance.GetCard(entry.typeHash);
+                if (card == null) { missing += copies; continue; }
+                for (int n = 0; n < copies; n++) built.AddCard(entry.typeHash);
+                cards += copies;
+                if (copies > 0)
+                    for (CardSubtype a = CardSubtype.Strength; a < CardSubtype.Neutral; a++) if (card.HasSubtype(a)) attributes.Add(a);
+            }
+            if (missing == 0) return;
+            int min = 0, tri = 0;
+            ServicesManager services = eventBattle ? Pixelplacement.Singleton<ServicesManager>.Instance : null;
+            if (services != null && services.Events != null && services.Events.EventDescription != null)
+            { min = services.Events.EventDescription.minDeckSizeOverride; tri = services.Events.EventDescription.minDeckSizeTriOverride; }
+            if (!EnoughCards(cards, attributes.Count, min, tri))
+                throw new InvalidDeckException("Deck " + saved.id + " has " + cards + " playable cards and " + missing + " the game doesn't have now: too few for this match.");
+            Debug.Log("OFFLINE NATIVE MATCH: deck " + saved.id + " plays " + cards + " cards; " + missing + " are not in the game now and are left out");
+        }
+
+        // The client's own minimum (Inventory.Deck.UpdateValidity): 50 cards, 75 with three attributes, or the event's.
+        internal static bool EnoughCards(int cards, int attributes, int min, int tri)
+        { return cards >= (attributes > 2 ? (tri > 0 ? tri : 75) : (min > 0 ? min : 50)); }
 
         private static Deck PlayerDeck(long deckId)
         {
@@ -655,8 +721,7 @@ namespace OfflineEngine
             Deck deck = new Deck();
             deck.Name = saved.DisplayName;
             deck.AvatarCardId = OrdinaryMatchRules.BaseAvatarId;
-            foreach (SparkleServices.Inventory.Deck.DeckCard card in saved.cards)
-                for (int n = 0; n < card.numRegular + card.numPremium; n++) deck.AddCard(card.typeHash);
+            AddSavedCards(deck, saved, false);
             return deck;
         }
 
@@ -694,7 +759,7 @@ namespace OfflineEngine
         // boss scenario with none set (all six, ENG-86). Any other missing opponent is an error (Describe).
         internal static bool NamedByDeck(Scenario scenario, bool arena)
         {
-            return scenario.ResourceId.UniqueName == "Default" || (arena && scenario.AiOpponent.resourceId == UniqueResourceId.GetInvalid().Id);
+            return scenario.ResourceId.UniqueName == "Default" || (arena && (scenario.AiOpponent == null || scenario.AiOpponent.resourceId == UniqueResourceId.GetInvalid().Id));
         }
 
         private static PlayerDescription Describe(GameConfiguration config, Scenario scenario, PlayerType type, Deck chosen, bool arena)

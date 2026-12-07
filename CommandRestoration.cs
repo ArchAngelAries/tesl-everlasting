@@ -387,6 +387,11 @@ namespace OfflineEngine
             CardCommandItem item = NewItem(c, e.ClientTargetingType == PlayTargetingType.RequiredTarget);
             CardCommandState command = new CardCommandState { CardNetUid = ctx.EffectOwner.NetUid.Id, ValidCardCommandMask = (int)CardCommand.ChooseTarget,
                 TargetingPromptLocKey = e.TargetingPrompt.RawKey ?? "" };
+            // An equipped item has no card of its own on the client's board, so the client would aim from the player's avatar. Its prompt
+            // names the wielder for display (BoardInputController.Targeting_Force). The rules still use the item, and validation
+            // already accepts either card as the actor.
+            ServerCard wielder = ctx.EffectOwner.HasSubtype(CardSubtype.Item) && ctx.EffectOwner.ItemTarget.IsValid() ? c.FindServerCard(ctx.EffectOwner.ItemTarget) : null;
+            if (wielder != null && wielder.CurrentGameZoneName == GameZoneName.CreatureBoard) command.SourceOverrideNetUid = wielder.NetUid.Id;
             foreach (CardNetUid t in SpellTargets(c, ctx.EffectOwner, e.ClientTargetingType, e.EffectGroup.Effects, e.TargetSelectors, ps, false, e.ItemUsesWielderAsEffectSource))
             {
                 // ENG-28 option D: a creature that is already dying is not offered, so validation rejects it too.

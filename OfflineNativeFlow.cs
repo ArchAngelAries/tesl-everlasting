@@ -109,6 +109,7 @@ namespace OfflineEngine
             Prefix(harmony, typeof(AssetCatalog), "PlatformDownloadsBundles", "FalseResult", Priority.Normal);
             Prefix(harmony, typeof(PlatformUtils), "PlatformDownloadsBundles", "FalseResult", Priority.Normal);
             Prefix(harmony, typeof(SparkleServices.Analytics), "SendEvent", "Skip", Priority.Normal);
+            OfflineDeckSave.Install(harmony);   // a failed deck save keeps the deck open with its changes (ENG-49)
             host.StartCoroutine(PublishAvatarsWhenConfigReady());
             host.StartCoroutine(PublishQuestsWhenLocalized());
             host.StartCoroutine(OfflineMods.PredecodeCards(14f));   // mod cards decoded while the client boots (ApplyMods reuses them)
@@ -131,6 +132,7 @@ namespace OfflineEngine
             harmony.Patch(AccessTools.Method(typeof(SPTESL.BoardInputController), "ReceiveCardCommandState"), null, new HarmonyMethod(typeof(OfflineNativeFlow).GetMethod("ReceiveCommandsPostfix")), null, null, null);
             OfflineGraphics.Install(host, Path.Combine(root, ".offline-user-data/graphics.json"));
             OfflineStoreArt.Install(harmony);
+            OfflineDeckRepeats.Install(harmony);   // a deck that lists a card twice (separate patch)
             OfflineRewardScroll.Install(harmony);
             Debug.Log("OFFLINE NATIVE: local services " + OfflineLocalServices.Instance.RootUrl + "; player '" + Profile.Username + "'.");
             if (diagnostic) host.StartCoroutine(Diagnose());

@@ -96,7 +96,7 @@ namespace OfflineEngine
         }
 
         // ---- match -----------------------------------------------------------------------------------
-        public enum MatchCheat { Magicka, MaxMagicka, Draw, Heal, Win, ReturnFromDiscard, BeastForm, HealOpponent, RestoreRune, RestoreOpponentRune }
+        public enum MatchCheat { Magicka, MaxMagicka, Draw, Heal, Win, ReturnFromDiscard, BeastForm, HealOpponent, RestoreRune, RestoreOpponentRune, TakeFromDeck }
 
         // The human is being asked for an ordinary main-phase decision and nothing is resolving.
         public static string Unavailable(Simulation s)
@@ -123,6 +123,19 @@ namespace OfflineEngine
             return s.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, me.NetId, GameZoneName.Cemetery);
         }
 
+        // ENG-30: the human's deck, sorted by cost and name so the picker never shows the draw order (the menu's picker for TakeFromDeck).
+        public static List<ServerCard> DeckCards(Simulation s)
+        {
+            if (s == null || s._turnStateStack == null || s._turnStateStack.Count == 0) return new List<ServerCard>();
+            PlayerState me = s.Players[s._turnStateStack.Peek().ActivePlayerIndex];
+            List<ServerCard> deck = s.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, me.NetId, GameZoneName.Deck);
+            deck.Sort(delegate(ServerCard a, ServerCard b) {
+                int c = a.QueryAttribute(AttributeType.ManaCost).Value.CompareTo(b.QueryAttribute(AttributeType.ManaCost).Value);
+                if (c == 0) c = string.CompareOrdinal(a.GetCardName(), b.GetCardName());
+                return c != 0 ? c : a.NetUid.Id.CompareTo(b.NetUid.Id); });
+            return deck;
+        }
+
         public const int HandLimit = 10;
 
         // pick: index into DiscardPile for ReturnFromDiscard (-1 = the most recent card).
@@ -141,6 +154,14 @@ namespace OfflineEngine
                 if (pile.Count == 0) return "your discard pile is empty";
                 if (s.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, me.NetId, GameZoneName.Hand).Count >= HandLimit) return "your hand is full";
                 back = pile[pick < 0 || pick >= pile.Count ? pile.Count - 1 : pick];
+            }
+            if (cheat == MatchCheat.TakeFromDeck)
+            {
+                List<ServerCard> deck = DeckCards(s);
+                if (deck.Count == 0) return "your deck is empty";
+                if (s.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, me.NetId, GameZoneName.Hand).Count >= HandLimit) return "your hand is full";
+                if (pick < 0 || pick >= deck.Count) return "choose a card from your deck";
+                back = deck[pick];
             }
             if (cheat == MatchCheat.RestoreRune && me.QueryAttribute(AttributeType.NumRunes).Value >= me.QueryAttribute(AttributeType.NumStartingRunes).Value) return "all your runes are intact";
             if (cheat == MatchCheat.RestoreOpponentRune && foe.QueryAttribute(AttributeType.NumRunes).Value >= foe.QueryAttribute(AttributeType.NumStartingRunes).Value) return "all the opponent's runes are intact";
@@ -170,6 +191,8 @@ namespace OfflineEngine
                     case MatchCheat.Win: if (foeAvatar != null) PlayerActions.DamageAvatarOfPlayer.StaticExecute(gs, null, foe, foeAvatar.CurrentHealth + 1, -1); foe.ForceLoss = true; break;
                     // a native move from the discard pile to the hand (counts as a draw, as the game's own discard-to-hand cards do)
                     case MatchCheat.ReturnFromDiscard: CardActions.ReturnToHand.StaticExecute(gs, avatar, back, me, false, false, false, -1, false, false); break;
+                    // the same native move from the deck (its history carries the new deck count; no draw triggers, as with Laaneth-style picks)
+                    case MatchCheat.TakeFromDeck: CardActions.ReturnToHand.StaticExecute(gs, avatar, back, me, false, false, false, -1, false, false); break;
                     // the event an enemy rune break raises: your werewolves change form (enemy ones do not)
                     case MatchCheat.BeastForm: if (foeAvatar != null) ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenBeastFormChange, foeAvatar, foeAvatar, s.Players)); break;
                     case MatchCheat.HealOpponent: if (foeAvatar != null) CardActions.Heal.StaticExecute(gs, foeAvatar, new List<ServerCard> { foeAvatar }, 10, -1, false, false); break;
@@ -206,6 +229,7 @@ namespace OfflineEngine
             switch (cheat)
             {
                 case MatchCheat.ReturnFromDiscard: return "Card returned to your hand.";
+                case MatchCheat.TakeFromDeck: return "Card taken from your deck.";
                 case MatchCheat.BeastForm: return "Beast Form triggered.";
                 case MatchCheat.HealOpponent: return "Opponent healed 10.";
                 case MatchCheat.RestoreRune: return "Rune restored.";
@@ -240,7 +264,7 @@ namespace OfflineEngine
             float h = Mathf.Min(Mathf.Max(r.height, MinHeight), Mathf.Max(screenHeight - 2 * Margin, 50f));
             return new Rect(Mathf.Clamp(r.x, 0f, Mathf.Max(screenWidth - w, 0f)), Mathf.Clamp(r.y, 0f, Mathf.Max(screenHeight - h, 0f)), w, h);
         }
-        private int discardPick = -1;
+        private int discardPick = -1, deckPick = 0;
 
         public static void Install(MonoBehaviour host, OfflinePlayerState playerState)
         {
@@ -413,6 +437,20 @@ namespace OfflineEngine
                 if (GUILayout.Button("Return it to your hand")) { Match(OfflineCheats.MatchCheat.ReturnFromDiscard, discardPick); discardPick = -1; }
             }
             else if (why == null) GUILayout.Label("Discard pile: empty");
+            // ENG-30: take a chosen card from your deck (sorted by cost and name, not in draw order)
+            List<ServerCard> deckCards = why == null ? OfflineCheats.DeckCards(s) : new List<ServerCard>();
+            if (deckCards.Count > 0)
+            {
+                if (deckPick < 0 || deckPick >= deckCards.Count) deckPick = 0;
+                GUILayout.Label("Deck (" + deckCards.Count + "):");
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button("<", GUILayout.Width(28))) deckPick = (deckPick + deckCards.Count - 1) % deckCards.Count;
+                GUILayout.Label(deckCards[deckPick].QueryAttribute(AttributeType.ManaCost).Value + "  " + deckCards[deckPick].GetCardName());
+                if (GUILayout.Button(">", GUILayout.Width(28))) deckPick = (deckPick + 1) % deckCards.Count;
+                GUILayout.EndHorizontal();
+                if (GUILayout.Button("Take it into your hand")) Match(OfflineCheats.MatchCheat.TakeFromDeck, deckPick);
+            }
+            else if (why == null) GUILayout.Label("Deck: empty");
             GUI.enabled = true;
             if (why != null) GUILayout.Label("(" + why + ")");
             // Installed expansions' own sections (EverlastingHost.RegisterMenuPage).

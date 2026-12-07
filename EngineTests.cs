@@ -44,6 +44,7 @@ namespace OfflineEngine
                 OriginalScenarioDeckTests.Run(config, Test);
                 OriginalHealingSummonTests.Run(config, Test);
                 OriginalTargetedSummonTests.Run(config, Test);
+                DeckRepeatTests.Run(Test);
                 OriginalSpellBattleTests.Run(config, Test);
                 OriginalRemovalUtilityTests.Run(config, Test);
                 SwapPositionTests.Run(config, Test);
@@ -52,6 +53,7 @@ namespace OfflineEngine
                 OriginalKeywordTriggerTests.Run(config, Test);
                 OriginalTokenLaneTests.Run(config, Test);
                 OriginalVeteranRandomTests.Run(config, Test);
+                DeckSameIdTests.Run(Test);
                 OriginalBoardActivateTests.Run(config, Test);
                 OriginalAuraTests.Run(config, Test);
                 OriginalRandomBetrayTests.Run(config, Test, output);
@@ -63,6 +65,10 @@ namespace OfflineEngine
                 ItemSummonEffectTests.Run(config, Test);
                 OriginalWhileTests.Run(config, Test);
                 OriginalWhileEquipmentTests.Run(config, Test);
+                ItemPromptDisplayTests.Run(config, Test);   // Bone Bow: an item prompt aims from its wielder (display only)
+                WaxWaneTests.Run(config, Test);   // ENG-71: Wax and Wane on a played creature
+                ExaltTests.Run(config, Test);   // ENG-70: the Exalt offer, its cost, its order with Summon, the AI
+                DeckSaveTests.Run(Test);
                 OfflineConsumeChoiceTests.Run(config, Test);
                 ImbuedConsumeTests.Run(config, Test);
                 ConsumeTargetTests.Run(config, Test);
@@ -78,6 +84,11 @@ namespace OfflineEngine
                 ProphecyFullLaneTests.Run(config, output, Test);
                 SacrificeValueTests.Run(config, output, Test);
                 ItemSummonSelfTests.Run(config, output, Test);
+                RuneTriggerCardTests.Run(config, Test);   // ENG-123
+                AssembleTests.Run(config, Test);
+                SlainCopyTests.Run(config, Test);   // ENG-83
+                SlayDeathTests.Run(config, Test);   // ENG-28: Mulaamnir chains (ai), Initiate of Hircine, Jiub
+                RuneBreakTests.Run(config, Test);   // ENG-81
                 ItemSummonSafeRuleTests.Run(config, Test);
                 QuestGoalTests.Run(config, Test);
                 OfflineCheatTests.Run(config, Test, output);
@@ -90,17 +101,22 @@ namespace OfflineEngine
                 HistorySendTests.Run(config, Test);
                 EverlastingHost.RunTests(Test);   // installed extensions' own tests
                 OfflineModTests.Run(config, Test, output);
+                ModBoardFrameTests.Run(config, Test);   // ENG-118: board-safe art frame for new mod cards
                 ForgeRulesTests.Run(config, Test);   // FRG-10/11/12: Forge rule-editor cards (fixtures/mods/forge-rules-test)
                 NativeUiTests.Run(config, Test, output);
                 NativeUiTests.RunKit(config, Test, output);
                 OfflineGoldStoreTests.Run(config, Test);
                 StoryRelockTests.Run(Test);
                 ArenaBossTests.Run(config, Test);
+                ArenaLadderTests.Run(Test);   // ENG-116: every Solo Arena opponent open, boss last
+                ArenaAvatarTests.Run(config, Test);   // ENG-121: an arena coin's opponent is the match's opponent
+                DeckCheatTests.Run(config, Test);   // ENG-30: F10 take a chosen card from your deck
                 StoryBranchEvidence.Run(config, Test, output);
                 CampaignProgressTests.Run(config, Test, output);
                 BoneArmorConsumeTests.Run(config, Test);
                 BoneBowTests.Run(config, Test);
                 AdditionalLifecycleTests.Run(config, Test);
+                MatchDeckTests.Run(Test);
                 OfflineLocalProfileTests.Run(output, Test);
                 OfflineDeckCatalogTests.Run(config, Test, output);
                 OriginalRecipeMatchTests.Run(config, Test, output);

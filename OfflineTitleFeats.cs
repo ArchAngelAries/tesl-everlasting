@@ -24,8 +24,8 @@ namespace OfflineEngine
     //    DecisionRestoration.CheckForRuneBreaks (exact event; NumRunesLost is a deficit that rune restores reset).
     // Limits of the state-worded titles: a state that rises and falls inside one frame is not seen; "in play" means the
     // human's creature lanes. Damage without an acting card raises no native DamageValue event, so an observed drop of the
-    // avatar's health also counts as damage for The Untouchable (conservative: never a false grant). The Engineer (Assemble)
-    // stays locked: there is no Assemble event hook yet.
+    // avatar's health also counts as damage for The Untouchable (conservative: never a false grant). The Engineer is a card
+    // event (OfflineTitles.CardEvents): the Factotums' own Assemble groups count it at 10/10 (ENG-80 raises Assemble).
     public static class OfflineTitleFeats
     {
         public const int TempleOfAkatoshEvent = 560661651;

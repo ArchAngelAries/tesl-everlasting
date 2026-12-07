@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.0.10 — Exalt, Assemble, Wax and Wane, and slain creatures that leave the board
+
+- **Exalt:** playing an Exalt card from your hand now offers to Exalt it when you have the magicka for it, or when you
+  are 1 short and can use the Ring. Confirm pays and Exalts; Cancel plays the card without Exalting it.
+- **Assemble:** playing a Factotum opens the Assemble choice, and the chosen bonus goes to that Factotum and to the
+  Factotums in your hand and deck.
+- **Wax and Wane:** a creature you play now gets its own Wax or Wane on the right turn.
+- **Slain creatures leave the board before the effects their deaths caused:** Mulaamnir's chain no longer offers a
+  creature it has already slain, Night Talon Lord summons the slain creature, and Dawnbreaker banishes a slain Undead.
+- **Varen Aquilarios and The Ultimate Heist:** Varen gives 5 health instead of a card when one of your runes breaks, and
+  The Ultimate Heist steals the card from the rune it destroys.
+- **Solo Arena:** you can choose any opponent you haven't beaten yet; the boss opens once the others are beaten.
+- **Arena opponents:** in Solo Arena and Versus Arena, each opponent on the table now shows the portrait of the opponent
+  you face in its match (before, the portrait could be another opponent's). A run already in progress is corrected when
+  you open it.
+- **Matches start sooner:** a match now starts about 3 seconds sooner, in every mode.
+- **Cards that react to an enemy rune breaking:** Dawnstar Healer, Relentless Raider, Ulfric's Housecarl, Moonstone
+  Relic, Widow Daedra and Haafingar Marauder now react when an enemy rune breaks, and no longer react for the wrong
+  player. The story cards Uther Nere and Forelhost Poison, and Crime Spree's rune task, follow the same rule.
+- **F10 match cheats:** a new picker takes a card you choose from your deck into your hand.
+- **Bone Bow:** the target arrow now starts at the creature holding the bow.
+- **Mods:** art of new mod cards is framed correctly on the board.
+- **Decks:**
+  - a deck that lists a card twice opens again;
+  - deleting a deck removes only that deck;
+  - a deck save that fails keeps your decks and your changes, so you can try again;
+  - a deck with a missing card can still be played when it has enough real cards for the mode.
+- **AI opponents** no longer use the Ring and then end their turn without playing, and they play Exalt cards and
+  Exalt them.
+
+**Changed, not confirmed for the original game**
+
+- Exalt is offered only when the card is played from your hand, not when it is played from a Prophecy or put into play
+  by another card. If you cancel, the card is played as not Exalted.
+- A creature that dies in the same fight as the creature it slays keeps a Slay that works from the discard pile (card
+  draws, damage, summons) and loses one that needs it on the board (bonuses to itself, Jiub's change into Saint Jiub).
+- Last Gasp lane damage (Firepot Spider, Blastbones) and Prized Chicken's Villager now happen before the next battle
+  choice.
+- Health gained from a rune break doesn't save a rune the same hit already reached, and The Ultimate Heist with Varen
+  Aquilarios on the same rune gives 5 health and no card.
+- Crime Spree's rune task is not counted when a rune is broken by damage that no card dealt.
+
+**Known problems**
+
+- The AI always Exalts when it can, and doesn't weigh Wax or Wane when it chooses a play.
+- AI opponents' emotes show their text without a voice when the opponent has no voice of its own (as in 1.0.8).
+- The AI doesn't Silence a creature whose only bonus is higher power or health.
+
+**Not tested:** most of the changes above were checked in automated tests and hidden test matches, not in long play by
+hand. Not checked at all: premium mod cards on the board, creatures played from Prophecy with Wax or Wane, the AI's own
+Wax and Wane plays, and The Ultimate Heist when the stolen card is a Prophecy or when no rune is left. The story cards
+Uther Nere, Forelhost Poison and Crime Spree were checked by engine tests only, not in their story battles.
+
 ## 1.0.9 — decks that stay playable, matches that start, items that work
 
 - **Decks after "Make all owned cards premium" (F10):** premade and saved decks could become unusable after pressing it.

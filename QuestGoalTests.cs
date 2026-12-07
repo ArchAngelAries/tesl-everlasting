@@ -388,8 +388,8 @@ namespace OfflineEngine
                     Require(OfflineTitleFeats.Current.OpponentRunesBroken == 3, "The human's own rune break counted for The Runebreaker.");
                 }
             });
-            test("exalt-quest-counts-only-native-reached-targets", delegate {
-                // Real native PayExaltCost.Execute with the installed Harmony hooks (T-4 regression).
+            test("exalt-quest-payment-alone-counts-nothing", delegate {
+                // ENG-70: the cards' own Exalt rules count ExaltCount; native PayExaltCost alone must not (it counted twice).
                 EngineTests.Fixture f = new EngineTests.Fixture(config);
                 int grunt = OfflineTitles.CardId("Imperial Grunt");
                 ServerCard c1 = f.CreateId(grunt, GameZoneName.CreatureBoard, 0, f.One), c2 = f.CreateId(grunt, GameZoneName.CreatureBoard, 1, f.One);
@@ -402,15 +402,10 @@ namespace OfflineEngine
                     f.State.ActiveQuests.Remove(q);
                     return q.GetValueAddedDuringMatch();
                 };
-                f.One.SetAttribute(AttributeType.CanUseRing, 0); f.One.SetAttribute(AttributeType.RingUsesLeft, 3);
-                int noRing = run(true);
-                Require(noRing == 0, "Exalt counted " + noRing + " with the ring unavailable.");
-                f.One.SetAttribute(AttributeType.CanUseRing, 1);
-                int ring = run(true);
-                Require(ring == 1 && f.One.QueryAttribute(AttributeType.CanUseRing).Value == 0 && f.One.QueryAttribute(AttributeType.RingUsesLeft).Value == 2,
-                    "Ring exalt: counted " + ring + ", CanUseRing " + f.One.QueryAttribute(AttributeType.CanUseRing).Value + ", uses left " + f.One.QueryAttribute(AttributeType.RingUsesLeft).Value);
-                int plain = run(false);
-                Require(plain == 2, "Exalt without the ring counted " + plain + " of 2 targets.");
+                f.One.SetAttribute(AttributeType.CanUseRing, 1); f.One.SetAttribute(AttributeType.RingUsesLeft, 3);
+                int ring = run(true), plain = run(false);
+                Require(ring == 0 && plain == 0, "PayExaltCost alone counted: with the Ring " + ring + ", without " + plain);
+                Require(f.One.QueryAttribute(AttributeType.CanUseRing).Value == 0 && f.One.QueryAttribute(AttributeType.RingUsesLeft).Value == 2, "the native Ring payment changed");
             });
             test("quest-goal-native-counting-respects-requirements", delegate {
                 EngineTests.Fixture f = new EngineTests.Fixture(config);

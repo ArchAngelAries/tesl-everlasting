@@ -603,6 +603,9 @@ namespace OfflineEngine
             if (RuneProphecyRestoration.TryPushInterrupt(sim, turn)) return true;
             if (queues.Active.Count == 0 && queues.Pending.Count > 0)
             {
+                // ENG-28: creatures killed so far leave the board before the triggers those deaths caused start (Reborn capture
+                // 20261105-131721, record 76: damage, the death, its move off the board, then the Slay).
+                DecisionRestoration.DiscardDying(sim);
                 queues.Pending.Sort(ServerEffectUtilities.TriggerContext.SortComparison);
                 foreach (ServerEffectUtilities.TriggerContext effect in queues.Pending) queues.Active.Enqueue(effect);
                 queues.Pending.Clear();
@@ -620,7 +623,7 @@ namespace OfflineEngine
             // E.g. a broken Ward removes Prankster Mage's Guard before native AddCover tests Guard.
             OfflineAuraRestoration.Apply(state);
             if (!ServerEffectUtilities.TestTriggerEffectConditions(state, context) || !ServerEffectUtilities.TestBeforeTargetingEffectConditions(state, context))
-            { queues.Active.Dequeue(); return true; }
+            { queues.Active.Dequeue(); OfflineExalt.AfterChoice(state, context); return true; }
             // Custom-card choices (original graphs): the native TestAndExecuteTriggeredEffectFromQueue runs the main group
             // (BuildCustomUiServerCards / BuildCustomUiCards fill CustomUICards), then the chosen CustomUiEffectGroup and
             // the PostCustomUiEffectGroup; this pump supplies the decision between the two phases for every UI type.
@@ -650,6 +653,7 @@ namespace OfflineEngine
                     ActingPlayerInstanceId = context.EffectOwner.OwnerNetId.Id, AssetHash = -1 });
                 turn.CustomUICards.Clear(); turn.CurrentCommandItem = null;
                 DecisionRestoration.FinishCustomAction(state, context.EffectOwner);
+                OfflineExalt.AfterChoice(state, context);   // ENG-70
                 return true;
             }
             bool completedCustom = custom && context.DidMainEffectsRun;
@@ -665,7 +669,15 @@ namespace OfflineEngine
                     sim.HistoryLog.AddInstant(new HistoryItem {
                         Type = HistoryType.ActionStartCustomUi, ActorCardNetUid = context.EffectOwner.NetUid.Id,
                         ActingPlayerInstanceId = context.EffectOwner.OwnerNetId.Id, AssetHash = -1 });
-                    queues.Active.Enqueue(context); return true;
+                    // ENG-80, Assemble only: its choice phase comes next, before any other queued context. Re-queued at the
+                    // back, a second Assemble already queued (Yagrum's Workshop's extra one) ran its main group first and
+                    // replaced the display cards, and its own choice phase then found none. Every other custom-card choice
+                    // is re-queued at the back, as before ENG-80.
+                    if (context.TriggeredEffect.TriggerType != EffectTriggerType.Assemble) { queues.Active.Enqueue(context); return true; }
+                    ServerEffectUtilities.TriggerContext[] queued = queues.Active.ToArray();
+                    queues.Active.Clear(); queues.Active.Enqueue(context);
+                    foreach (ServerEffectUtilities.TriggerContext other in queued) queues.Active.Enqueue(other);
+                    return true;
                 }
             }
             if (completedCustom) sim.HistoryLog.AddInstant(new HistoryItem { Type = HistoryType.ActionEndCustomUi,
@@ -673,6 +685,7 @@ namespace OfflineEngine
             ServerEffectUtilities.EndTriggerEventLog(state, ref context);
             if (custom) turn.CustomUICards.Clear();
             if (completedCustom) DecisionRestoration.FinishCustomAction(state, context.EffectOwner);
+            OfflineExalt.AfterChoice(state, context);   // ENG-70: Exalt (if confirmed) and the held Summon
             return true;
         }
 

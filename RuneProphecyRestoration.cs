@@ -11,12 +11,6 @@ namespace OfflineEngine
     {
         private static readonly Dictionary<TurnState, ServerCard> windows = new Dictionary<TurnState, ServerCard>();
 
-        public static void ValidateRunePlayer(PlayerState player)
-        {
-            if (player.QueryAttribute(AttributeType.GainHealthFromRuneBreak).Value != 0)
-                throw new NotSupportedException("Rune-break health substitution is not restored.");
-        }
-
         // Two kinds of card-draw interrupt are restored:
         //  - a rune break: the top card of the deck is drawn; a Prophecy is offered to play for free;
         //  - DrawAndPlayCard (Fate Weaver: the top card of your deck; Assassin Beetle: the hand card chosen as the Summon's
@@ -45,7 +39,6 @@ namespace OfflineEngine
                     + ", sort " + (context.SelectorSort == null ? "none" : context.SelectorSort.Method + "/" + context.SelectorSort.Order + "/" + context.SelectorSort.SortAttribute) + "]"));
             PlayerState player = sim.Players.Find(delegate(PlayerState p) { return p.NetId == context.PlayerId; });
             if (player == null) throw new InvalidOperationException("Rune draw names an unregistered player.");
-            if (context.FromRuneBreak) ValidateRunePlayer(player);
             if (sim.CardCatalog.FindCardCount(GameZoneName.Prophecy, player.NetId) != 0)
                 throw new NotSupportedException("A rune interrupt cannot overwrite an occupied native prophecy zone.");
             List<ServerCard> deck = sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, player.NetId, GameZoneName.Deck);

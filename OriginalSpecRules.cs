@@ -397,7 +397,7 @@ namespace OfflineEngine
         // matched by the optional ability "event" spec (side, tribe, card type, keyword, other), relative to the source.
         //   CreatureSummoned/SummonOther, CreatureDies, CardDrawn: inciter = the summoned / dying / drawn card.
         //   SelfDamaged, SelfAttacks, SelfWardBroken, SelfMoves: inciter = this card.  SelfEquipped: target (wielder) = this card.
-        //   RuneDestroyed: inciter = the avatar whose rune broke (event side picks whose).  HealthGained: target = your avatar.
+        //   RuneDestroyed: target = the avatar whose rune broke (event side picks whose; ENG-123), inciter = the card that broke it.  HealthGained: target = your avatar.
         private static readonly string[] EventTriggers = { "CreatureSummoned", "CreatureDies", "CardDrawn", "CreatureAttacks", "SelfDamaged", "SelfDamagedByCreature", "SelfDamagedSurvives", "CreatureDamaged", "SelfAttacks", "SelfAttacksGuard", "SelfWardBroken",
             "SelfMoves", "CreatureMoves", "SelfEquipped", "FriendlyCreatureEquipped", "SelfDefends", "AfterSelfAttacks", "RuneDestroyed", "HealthGained", "SelfConsumed", "SelfConsumes" };
         private static void AddEventRequirements(TriggeredEffect te, string trigger, Target ev)
@@ -440,9 +440,9 @@ namespace OfflineEngine
                     te.TriggerCardRequirements.Add(new CardRequirements.RelationshipRequirement { LhsCard = CardRole.EventTarget, Conditional = Rel(true) });
                     return;
                 case "RuneDestroyed":
-                    te.TriggerCardRequirements.Add(new CardRequirements.SubtypeRequirement { LhsCard = CardRole.Inciter, Conditional = Subtype(CardSubtype.Avatar) });
+                    te.TriggerCardRequirements.Add(new CardRequirements.SubtypeRequirement { LhsCard = CardRole.EventTarget, Conditional = Subtype(CardSubtype.Avatar) });
                     if (ev != null && ev.Side != null && ev.Side != "any")
-                        te.TriggerCardRequirements.Add(new CardRequirements.RelationshipRequirement { LhsCard = CardRole.Inciter, Conditional = Rel(ev.Side == "friendly") });
+                        te.TriggerCardRequirements.Add(new CardRequirements.RelationshipRequirement { LhsCard = CardRole.EventTarget, Conditional = Rel(ev.Side == "friendly") });
                     return;
             }
             // CreatureSummoned / CreatureDies / CardDrawn: filter the event card.
