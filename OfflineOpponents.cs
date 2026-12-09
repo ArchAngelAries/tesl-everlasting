@@ -55,8 +55,9 @@ namespace OfflineEngine
                     }
                     else
                     {
-                        string png = Path.Combine(Path.Combine(dir, "opponents"), portrait);
-                        if (File.Exists(png)) { image = OfflineMods.ImagePrefix + modId + "/opponents/" + Path.GetFileNameWithoutExtension(portrait); OfflineMods.AddArt(image, png); }
+                        string png = OfflineModPaths.Join(dir, Path.Combine(dir, "opponents"), portrait, modId, "opponent portrait", problems);
+                        if (png == null) { }
+                        else if (File.Exists(png)) { image = OfflineMods.ImagePrefix + modId + "/opponents/" + Path.GetFileNameWithoutExtension(portrait); OfflineMods.AddArt(image, png); }
                         else problems.Add(o.Key + ": portrait missing: " + portrait);
                     }
                 }

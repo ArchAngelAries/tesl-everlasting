@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.0.11 — Stats that update at once, a tutorial choice, and stronger AI opponents
+
+- **Board updates at once:** when a creature dies in combat, the stats its death changes (Vastarie's power, for example)
+  and the discard of an item it held now show straight away, instead of after your next action.
+- **Supports:** the uses left on a support update as soon as you activate it.
+- **New profiles:** the first start asks whether to play the tutorial or skip it.
+- **Sword of the Inferno:** its Summon asks for the other creature, and the wielder deals 2 damage to itself and to it.
+- **Dres Spy, Scout's Report and Studious Greybeard:** after you choose Discard, the card they showed leaves the screen.
+- **F10 menu:** the arrows of the deck and discard pile pickers move to the next different card, and the label shows how
+  many copies there are.
+- **Cards:**
+  - Graveyard, Reanimation and Inner Fire react to a death in their own lane, on either side;
+  - Sweet Roll, Test the Poison, Alisanne Dupre, Brotherhood Sanctuary and Weeding the Garden react when they slay;
+  - Telvanni Catspaw draws 2 when it is sacrificed;
+  - Zaria's Poison stays where its effect puts it;
+  - an item's Last Gasp works when the item is discarded;
+  - auras that work from your hand now apply from your hand;
+  - the Oblivion Gate keeps its shackle effect;
+  - Siege of Stros M'Kai, Morokei and Seht's Masterwork see a deck with no duplicates as one;
+  - cards that check whether an action deals damage now read it correctly.
+- **Zoo lane:** a creature changed by the Zoo shows the Zoo effect.
+- **Animations:** spells and abilities start their animation at the card, not at the lane icon.
+- **Rewards:** a reward with two decks opens each deck on its own, and a Solo Arena reward pack shows the pack.
+- **Premium cards:** premium copies in a saved deck play as premium in the match.
+- **AI opponents** play and use supports, judge removal, items and stat changes better, defend when their health is
+  low, and arena opponents bring more varied decks.
+- **Mods:** mod cards can have the premium look with moving textures, a mod story can show its own picture behind its
+  episode screen, and mod files must stay inside the mod's folder.
+
 ## 1.0.10 — Exalt, Assemble, Wax and Wane, and slain creatures that leave the board
 
 - **Exalt:** playing an Exalt card from your hand now offers to Exalt it when you have the magicka for it, or when you

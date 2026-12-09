@@ -20,11 +20,13 @@ namespace OfflineEngine
             harmony.Patch(AccessTools.Method(typeof(ServerCardCatalog), "GenerateCardCommandItem"), null, new HarmonyMethod(typeof(OfflineBetrayRestoration).GetMethod("GenerateCardCommandItemPostfix")), null, null, null);
             OfflineSummonRestoration.Install(harmony);
             OfflineActionGuards.Install(harmony);
+            OfflineSlayEvents.Install(harmony);   // ENG-72
             OfflineItemTriggers.Install(harmony);
             OfflineQuestHooks.Install(harmony);
             // The shipped EnchantmentUtilities.RecalculateAuras is empty; route it to the reconstructed recompute.
             harmony.Patch(AccessTools.Method(typeof(EnchantmentUtilities), "RecalculateAuras"), new HarmonyMethod(typeof(OfflineAuraRestoration).GetMethod("RecalculateAurasPrefix")), null, null, null, null);
             OfflineConditionGuards.Install(harmony);
+            OfflineDamageActionRule.Install(harmony);   // ENG-126
         }
 
         public static ServerEffectUtilities.TriggerGameState State(Simulation s, TurnState t)
@@ -252,6 +254,8 @@ namespace OfflineEngine
             gs.Log.AddInstant(item);
         }
 
+        // ENG-130: a card's own effects carry no acting lane (-1), as natively (TriggerEffectsListInternal gives -1 unless a lane
+        // trigger passes its lane). With a lane index the client draws the effect from that lane's icon (UseActingLane).
         private static ServerEffectUtilities.TriggerContext PlayContext(ServerCard card, PlayCardAbility ability)
         {
             TriggeredEffect effect = new TriggeredEffect();
@@ -261,7 +265,7 @@ namespace OfflineEngine
             effect.CustomUiEffectGroups = ability.CustomUiEffectGroups;
             effect.PostCustomUiEffectGroup = ability.PostCustomUiEffectGroup;
             effect.TargetSelectors = ability.TargetSelectors;
-            return new ServerEffectUtilities.TriggerContext { EffectOwner = card, TriggeredEffect = effect, TriggerEvent = new ServerEffectUtilities.TriggerEvent(EffectTriggerType.ActionEffect), ActingLaneIndex = card.CurrentLaneIndex, ActingLaneIndexType = (int)card.CurrentLaneType };
+            return new ServerEffectUtilities.TriggerContext { EffectOwner = card, TriggeredEffect = effect, TriggerEvent = new ServerEffectUtilities.TriggerEvent(EffectTriggerType.ActionEffect), ActingLaneIndex = -1, ActingLaneIndexType = -1 };
         }
 
         // Play decisions the server rejects are logged with the check that failed (numbered in ProcessPlayCard order).
@@ -371,7 +375,9 @@ namespace OfflineEngine
                 ServerEffectUtilities.TriggerDirectEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Summon, card, s.Players));
             OfflineWaxWane.AfterPlay(gs, card, s.Players);   // ENG-71: the played creature's own Wax or Wane
             OfflineTurnMechanics.AfterPlay(gs, p, card, s.Players);
-            if (card.HasSubtype(CardSubtype.Spell) && !pendingCustomActions.Contains(card)) ActionToCemetery(gs, card);
+            // ENG-124: only an action still in play goes to the discard pile; one that moved itself (Zaria's Poison and Paint Bucket
+            // return to the hand, Mine Cart goes to the opponent's hand) stays where its effect put it, as FinishCustomAction does.
+            if (card.HasSubtype(CardSubtype.Spell) && !pendingCustomActions.Contains(card) && card.CurrentGameZoneType == GameZoneType.Board) ActionToCemetery(gs, card);
             OfflineBetrayRestoration.AfterPlay(s, t, card, fromBetray);
             s.AddBonusMilliseconds(Simulation.BonusTimeForCardPlayMilliseconds);
             return Simulation.DecisionStatus.Processing;
@@ -485,7 +491,7 @@ namespace OfflineEngine
                     effect.PostCustomUiEffectGroup = group.PostCustomUiEffectGroup;
                     effect.TargetSelectors = card.ActivatedAbility.TargetSelectors;
                 }
-                ServerEffectUtilities.TriggerContext context = new ServerEffectUtilities.TriggerContext { EffectOwner = card, TriggeredEffect = effect, TriggerEvent = new ServerEffectUtilities.TriggerEvent(EffectTriggerType.AbilityEffect), ActingLaneIndex = card.CurrentLaneIndex, ActingLaneIndexType = (int)card.CurrentLaneType };
+                ServerEffectUtilities.TriggerContext context = new ServerEffectUtilities.TriggerContext { EffectOwner = card, TriggeredEffect = effect, TriggerEvent = new ServerEffectUtilities.TriggerEvent(EffectTriggerType.AbilityEffect), ActingLaneIndex = -1, ActingLaneIndexType = -1 };
                 ServerEffectUtilities.ExecuteOnActivateCardEffects(gs, context, d, null);
                 if (choice)
                 {
@@ -497,6 +503,9 @@ namespace OfflineEngine
             }
             card.IncrementAbilityUseCount();
             card.IncrementActivationCount();
+            // ENG-79: the client draws a support's uses left from the newest copy of the card it received; send it again now that
+            // the use is counted (inside the still open activation event, as the original server's LogFullCardRefresh).
+            HistoryLoggingUtilities.LogFullCardRefresh(s.HistoryLog, s.CardCatalog, card, true);
             s.Players[t.ActivePlayerIndex].TookAction = true;
             ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.AfterActivatedAbility, card, s.Players));
             return Simulation.DecisionStatus.Processing;
@@ -642,6 +651,8 @@ namespace OfflineEngine
             return child;
         }
 
+        public static bool ViewDiscardAsHand = true;   // ENG-142; false only in the tests that show the old shape
+
         public static void DiscardCards(ServerEffectUtilities.TriggerGameState gs, List<ServerCard> discards, int assetHash, bool fullHand)
         {
             foreach (ServerCard card in new List<ServerCard>(discards))
@@ -660,7 +671,9 @@ namespace OfflineEngine
                 // Deathrattle transfer) and then MOVE_CARDS of the dying instance into the
                 // Deathrattle zone, which is what removes its board view. Avatar deaths keep
                 // ActionDeath and end the match.
-                bool fromHand = card.CurrentGameZoneType == GameZoneType.Hand;
+                // ENG-142: a card discarded from the View zone (Dres Spy's "You may discard it") takes the hand path too: the
+                // client's MoveCards leaves a View card's view on screen for a Cemetery destination, as it does a hand card's.
+                bool fromHand = card.CurrentGameZoneType == GameZoneType.Hand || (ViewDiscardAsHand && card.CurrentGameZoneType == GameZoneType.View);
                 bool deferMove = (death && !avatar) || fromHand;
                 HistoryItem item = new HistoryItem { Type = death && avatar ? HistoryType.ActionDeath : HistoryType.ActionMoveCards, ActorCardNetUid = card.NetUid.Id, AssetHash = assetHash };
                 if (gs.Log != null && !deferMove) gs.Log.AddInstant(item);
@@ -692,7 +705,8 @@ namespace OfflineEngine
                         // Item Last Gasp belongs to the wielder's death, forwarded by OfflineItemTriggers.
                         // Item disposal also runs here (including after silence); firing it again duplicates that ability.
                         if (!card.HasSubtype(CardSubtype.Item))
-                            ServerEffectUtilities.TriggerDirectEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.LastGaspTrigger, card, gs.Players));
+                            ServerEffectUtilities.TriggerDirectEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.LastGaspTrigger, card, null, gs.Players,
+                                card.Sacrificed ? 1 : 0));   // ENG-74: Telvanni Catspaw draws 2 for value 1 (sacrificed), 1 for value 0
                     }
                 }
                 else if (fromHand)
@@ -729,7 +743,7 @@ namespace OfflineEngine
         public static bool DiscardDying(Simulation s)
         {
             if (s._turnStateStack.Count == 0) return false;
-            OfflineAuraRestoration.Apply(State(s, s._turnStateStack.Peek()));
+            OfflineAuraRestoration.Apply(State(s, s._turnStateStack.Peek()), s.Players[s._turnStateStack.Peek().ActivePlayerIndex]);   // ENG-106 family: refresh inside an event
             List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return !card.HasSubtype(CardSubtype.Avatar) && card.ShouldBeDiscarded(s.CardCatalog); });
             if (dead.Count > 0) DiscardCards(State(s, s._turnStateStack.Peek()), dead, -1, false);
             return dead.Count > 0;
@@ -739,10 +753,19 @@ namespace OfflineEngine
         {
             if (s._turnStateStack.Count == 0) return;
             // Continuous card auras are recomputed before deaths are gathered, so removing an aura's health can kill.
-            OfflineAuraRestoration.Apply(State(s, s._turnStateStack.Peek()));
+            OfflineAuraRestoration.Apply(State(s, s._turnStateStack.Peek()), s.Players[s._turnStateStack.Peek().ActivePlayerIndex]);   // ENG-106 family: refresh inside an event
             List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return card.ShouldBeDiscarded(s.CardCatalog); });
-            if (dead.Count > 0) DiscardCards(State(s, s._turnStateStack.Peek()), dead, -1, false);
+            if (dead.Count == 0) return;
+            // ENG-139 (ENG-106 family): this engine tick runs with no history event open, and HistoryLog.AddInstant drops an instant
+            // written then, so the discard's items (an item whose wielder left, a creature dying here) never reached the client.
+            // With no event open they are written inside their own EventTrigger, as the aura refresh above (ec633a5).
+            bool open = OpenEventForDiscards && openHeaders != null && (int)openHeaders.GetValue(s.HistoryLog) <= 0;
+            if (open) s.HistoryLog.StartEvent(HistoryType.EventTrigger, s.Players[s._turnStateStack.Peek().ActivePlayerIndex].NetId, CardNetUid.GetInvalid(), CardNetUid.GetInvalid(), -1);
+            try { DiscardCards(State(s, s._turnStateStack.Peek()), dead, -1, false); }
+            finally { if (open) s.HistoryLog.EndEvent(); }
         }
+        public static bool OpenEventForDiscards = true;   // false only in the test that shows the old drop
+        private static readonly FieldInfo openHeaders = AccessTools.Field(typeof(HistoryLog), "_openHeaderCount");
 
         public static void CheckForRuneBreaks(Simulation s)
         {
@@ -814,6 +837,6 @@ namespace OfflineEngine
         public static bool ProcessDiscardsPrefix(Simulation __instance) { ProcessDiscards(__instance); return false; }
         public static bool CheckForRuneBreaksPrefix(Simulation __instance) { CheckForRuneBreaks(__instance); return false; }
         public static bool ProcessCardInterruptPrefix(Simulation __instance, TurnState __0, ref Simulation.SequenceStatus __result) { __result = ProcessCardInterrupt(__instance, __0); return false; }
-        public static bool DiscardCardsPrefix(ServerEffectUtilities.TriggerGameState __0, List<ServerCard> __1, int __2, bool __3) { DiscardCards(__0, __1, __2, __3); return false; }
+        public static bool DiscardCardsPrefix(ServerEffectUtilities.TriggerGameState __0, List<ServerCard> __1, int __2, bool __3) { OfflineSlayEvents.BeforeDiscard(__0, __1); DiscardCards(__0, __1, __2, __3); return false; }   // ENG-72
     }
 }

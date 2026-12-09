@@ -138,7 +138,7 @@ namespace OfflineEngine
                             string why = CheckAction(modId, action);
                             if (why != null) problems.Add(id + ": " + why);
                             tiles.Add(new Tile { Id = S(t, "id", null), Title = S(t, "title", ""), Subtitle = S(t, "subtitle", ""), Locked = S(t, "locked", null),
-                                Image = Image(folder, S(t, "image", null)), Pressed = ActionFor(modId, action) });
+                                Image = Image(dir, folder, S(t, "image", null), modId, problems), Pressed = ActionFor(modId, action) });
                         }
                     List<Tile> fixedTiles = tiles;
                     AddScreen(new Screen { Id = id, Owner = modId, Title = S(d, "title", ""), Tiles = delegate { return new List<Tile>(fixedTiles); } });
@@ -156,12 +156,12 @@ namespace OfflineEngine
                     string why = CheckAction(modId, action);
                     if (why != null) { problems.Add(id + ": " + why); continue; }
                     AddEntry(new Entry { Id = id, Owner = modId, Place = place, Title = S(d, "title", "MOD"), Subtitle = S(d, "subtitle", ""), Order = I(d, "order", 100),
-                        Image = Image(folder, S(d, "image", null)), Action = action, Pressed = ActionFor(modId, action) });
+                        Image = Image(dir, folder, S(d, "image", null), modId, problems), Action = action, Pressed = ActionFor(modId, action) });
                 }
         }
 
         private static string Qualify(string modId, string id) { return string.IsNullOrEmpty(id) ? null : id.Contains("/") ? id : modId + "/" + id; }
-        private static string Image(string folder, string rel) { if (string.IsNullOrEmpty(rel)) return null; string f = Path.GetFullPath(Path.Combine(folder, rel)); return File.Exists(f) ? f : null; }
+        private static string Image(string modDir, string folder, string rel, string modId, List<string> problems) { if (string.IsNullOrEmpty(rel)) return null; string f = OfflineModPaths.Join(modDir, folder, rel, modId, "menu image", problems); if (f == null) return null; return File.Exists(f) ? f : null; }
         private static string S(Dictionary<string, fsData> d, string k, string def) { return d != null && d.ContainsKey(k) && d[k].IsString ? d[k].AsString : def; }
         private static int I(Dictionary<string, fsData> d, string k, int def) { return d != null && d.ContainsKey(k) && !d[k].IsNull ? (int)(d[k].IsInt64 ? d[k].AsInt64 : (long)d[k].AsDouble) : def; }
 

@@ -38,7 +38,8 @@ namespace OfflineEngine
             foreach (fsData e in fsJsonParser.Parse(System.IO.File.ReadAllText(manifest)).AsDictionary["tracks"].AsList)
             {
                 Dictionary<string, fsData> t = e.AsDictionary;
-                string slug = t["slug"].AsString, file = Path.Combine(dir, t["file"].AsString);
+                string slug = t["slug"].AsString, file = OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, t["file"].AsString, modId, "music " + t["slug"].AsString + " file", problems);
+                if (file == null) continue;
                 if (!System.IO.File.Exists(file)) { problems.Add(modId + ": music " + slug + " file missing"); continue; }
                 Track track = new Track { Key = modId + "/" + slug, Name = t.ContainsKey("name") ? t["name"].AsString : slug, File = file,
                     Rotation = t.ContainsKey("mode") && t["mode"].AsString == "rotation", Volume = t.ContainsKey("volume") ? (float)t["volume"].AsDouble : 1f };

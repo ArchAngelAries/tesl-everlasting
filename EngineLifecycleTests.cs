@@ -98,6 +98,35 @@ namespace OfflineEngine
                 UnityEngine.Debug.Log("SOAK: " + completed + " of " + matches + " matches completed; problems " + problems.Count + (problems.Count > 0 ? ": " + string.Join(" || ", problems.ToArray()) : ""));
                 Require(problems.Count == 0, problems.Count + " of " + matches + " soak matches failed: " + string.Join(" || ", problems.ToArray()));
             });
+            // ENG-135: premium copies are only a look. The same two decks and seed, once all regular and once with premium
+            // copies, give the same card order, zones, attributes and result; and exactly the flagged copies are premium.
+            test("match-premium-copies-change-no-state", delegate
+            {
+                List<OfflineDeckCatalog.Entry> decks = OfflineDeckCatalog.Create(config).FindAll(delegate(OfflineDeckCatalog.Entry e) { return e.CanPlay && e.Deck != null; });
+                Require(decks.Count >= 2, "too few playable decks: " + decks.Count);
+                for (int m = 0; m < 2; m++)
+                {
+                    OfflineDeckCatalog.Entry a = decks[m], b = decks[(m + 1) % decks.Count];
+                    List<int> da = new List<int>(), db = new List<int>();
+                    foreach (DeckCardInfo c in a.Deck.Cards) if (c != null) for (int n = 0; n < Math.Max(1, c.Count); n++) da.Add(c.Id);
+                    foreach (DeckCardInfo c in b.Deck.Cards) if (c != null) for (int n = 0; n < Math.Max(1, c.Count); n++) db.Add(c.Id);
+                    List<bool> none0 = new List<bool>(), none1 = new List<bool>(), some0 = new List<bool>(), some1 = new List<bool>();
+                    int flagged = 0;
+                    for (int i = 0; i < da.Count; i++) { none0.Add(false); some0.Add(i % 2 == 0); if (i % 2 == 0) flagged++; }
+                    for (int i = 0; i < db.Count; i++) { none1.Add(false); some1.Add(i % 3 == 0); if (i % 3 == 0) flagged++; }
+                    string label = a.Name + " vs " + b.Name + " (seed " + (2000 + m) + ")";
+                    List<string> plain = PremiumTrace(config, da, db, none0, none1, 2000 + m, -1);
+                    // control: the same regular match again must repeat exactly, or the comparison below proves nothing
+                    List<string> again = PremiumTrace(config, da, db, none0, none1, 2000 + m, -1);
+                    Require(plain.Count == again.Count && string.Join("|", plain.ToArray()) == string.Join("|", again.ToArray()),
+                        label + ": the same regular match did not repeat; the seeded test random is not the only random source");
+                    List<string> premium = PremiumTrace(config, da, db, some0, some1, 2000 + m, flagged);
+                    Require(plain.Count == premium.Count, label + ": " + plain.Count + " snapshots without premium, " + premium.Count + " with");
+                    for (int i = 0; i < plain.Count; i++)
+                        Require(plain[i] == premium[i], label + ": snapshot " + i + " differs:\n  regular " + plain[i] + "\n  premium " + premium[i]);
+                    Require(plain[plain.Count - 1].StartsWith("phase=Results"), label + ": the match did not finish: " + plain[plain.Count - 1].Substring(0, Math.Min(200, plain[plain.Count - 1].Length)));
+                }
+            });
             test("native-mulligan-producer-validation-and-redraw", delegate
             {
                 using (Fixture f = new Fixture(config))
@@ -390,6 +419,56 @@ namespace OfflineEngine
 
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
+        private static List<string> PremiumTrace(GameConfiguration config, List<int> deck0, List<int> deck1, List<bool> premium0, List<bool> premium1, int seed, int expected)
+        {
+            List<string> trace = new List<string>();
+            // The client's RandomIntegerGenerator ignores its seed (libsodium randombytes_uniform), so a "seed" alone does
+            // not repeat a match. For this test only, its draws come from a System.Random with the seed, and Unity's
+            // random is seeded too; the patch is removed afterwards.
+            HarmonyLib.Harmony probe = new HarmonyLib.Harmony("local.tesl.offline.tests.eng135-seeded-random");
+            seededRandom = new Random(seed);
+            UnityEngine.Random.InitState(seed);
+            probe.Patch(HarmonyLib.AccessTools.Method(typeof(RandomIntegerGenerator), "GenerateInRange"),
+                new HarmonyLib.HarmonyMethod(typeof(EngineLifecycleTests).GetMethod("SeededRange", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)),
+                null, null, null, null);
+            try
+            {
+            using (Fixture f = new Fixture(config))
+            {
+                f.Start(deck0, deck1, seed, premium0, premium1);
+                if (expected >= 0)
+                {
+                    int premiumCards = 0, startFlags = 0;
+                    foreach (ServerCard card in f.Sim.CardCatalog.GatherDynamicCardList()) if (card.Premium) premiumCards++;
+                    foreach (PlayerState p in f.Sim.Players) foreach (bool flag in p.StartingDeckPremiums) if (flag) startFlags++;
+                    Require(premiumCards == expected && startFlags == expected, "premium copies at the start: " + premiumCards + " cards and " + startFlags + " starting-deck flags, expected " + expected);
+                    for (int slot = 0; slot < 2; slot++)
+                    {
+                        PlayerState p = f.Sim.Players[slot]; List<bool> flags = slot == 0 ? premium0 : premium1;
+                        Require(p.StartingDeckPremiums.Count == flags.Count, "starting-deck flags for player " + slot);
+                    }
+                }
+                trace.Add(f.Snapshot());
+                for (int tick = 1; tick <= 30000 && f.Sim._gameState.GamePhase != GamePhase.Results; tick++)
+                {
+                    LifecycleRestoration.FixedUpdate(f.Sim);
+                    if (tick % 50 == 0) trace.Add(f.Snapshot());
+                }
+                trace.Add(f.Snapshot());
+            }
+            }
+            finally { probe.UnpatchSelf(); seededRandom = null; }
+            return trace;
+        }
+
+        private static Random seededRandom;
+        public static bool SeededRange(int inclusiveMin, int inclusiveMax, ref int __result)
+        {
+            if (seededRandom == null) return true;
+            __result = seededRandom.Next(inclusiveMin, Math.Max(inclusiveMax + 1, inclusiveMin));
+            return false;
+        }
+
         private sealed class Fixture : IDisposable
         {
             public readonly Simulation Sim = new Simulation();
@@ -431,7 +510,9 @@ namespace OfflineEngine
             public void Start(int deckSize)
             { Start(deckSize, alitId); }
             // Two real decklists (card ids, repeated per copy) and a seed: soak matches.
-            public void Start(List<int> deck0, List<int> deck1, int seed)
+            public void Start(List<int> deck0, List<int> deck1, int seed) { Start(deck0, deck1, seed, null, null); }
+            // ENG-135: the same, with one premium flag per copy (null: all regular).
+            public void Start(List<int> deck0, List<int> deck1, int seed, List<bool> premium0, List<bool> premium1)
             {
                 MatchConfiguration.StartInfo info = new MatchConfiguration.StartInfo {
                     ScenarioId = scenario.ResourceId.Id, RandomNumberGenerator = new RandomIntegerGenerator(seed) };
@@ -439,7 +520,8 @@ namespace OfflineEngine
                 {
                     PlayerDescription description = new PlayerDescription { PlayerName = "Soak " + slot,
                         AvatarCardId = avatar.ResourceId.Id, AiOpponentId = UniqueResourceId.GetInvalid().Id };
-                    foreach (int id in slot == 0 ? deck0 : deck1) { description.Deck.Add(id); description.Premium.Add(false); }
+                    List<int> ids = slot == 0 ? deck0 : deck1; List<bool> flags = slot == 0 ? premium0 : premium1;
+                    for (int i = 0; i < ids.Count; i++) { description.Deck.Add(ids[i]); description.Premium.Add(flags != null && i < flags.Count && flags[i]); }
                     info.Users[slot] = new MatchConfiguration.User { CustomDeck = description, Type = PlayerType.AiOpponent,
                         EncryptionKey = new byte[32], ObserverEncryptionKey = new byte[32], SecretKey = "soak-" + slot,
                         SpectatorKey = "soak-observer-" + slot };
@@ -460,6 +542,16 @@ namespace OfflineEngine
                         SpectatorKey = "local-lifecycle-test-observer-" + slot };
                 }
                 LifecycleRestoration.Start(Sim, null, info);
+            }
+            // ENG-135: every card's owner, zone, type and instance (in catalog order) plus the match summary, premium left out.
+            public string Snapshot()
+            {
+                System.Text.StringBuilder text = new System.Text.StringBuilder(Summary());
+                foreach (ServerCard card in Sim.CardCatalog.GatherDynamicCardList())
+                    text.Append('|').Append(card.OwnerNetId.Id).Append(':').Append(card.CurrentGameZoneName).Append(':').Append(card.CardId).Append(':').Append(card.InstanceId);
+                foreach (PlayerState p in Sim.Players)
+                { text.Append("|start").Append(p.NetId.Id).Append('='); foreach (int id in p.StartingDeck) text.Append(id).Append(','); }
+                return text.ToString();
             }
             public ServerCard Avatar(int slot)
             {

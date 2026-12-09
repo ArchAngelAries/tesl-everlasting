@@ -11,7 +11,9 @@ namespace OfflineEngine
     //   L1: when you summon a Daedra, give it +0/+1.     L2+: give it +1/+1.
     //   L3+: your Daedra cost 1 less (aura on your hand).  L4: also a random keyword.  L5+: also (level - 3) random keywords
     //   (installed text shows a live count; UESP gives two at level 5).
-    // Immune to Silence and Permanently Shackled are installed native attributes.
+    // Immune to Silence is an installed native attribute. Permanently Shackled is the original graph's "shackle" aura (ENG-129):
+    // while the Gate is on the Board it sets Freeze 1 and PermFreeze 1 on itself unless it has ImmuneToFreeze. Built here exactly
+    // as in the original graph (ShackleTests compares the two), so the Gate is Shackled from creation, however it is made.
     public static class OriginalOblivionGateRules
     {
         public const int Gate = -712591309;
@@ -44,7 +46,7 @@ namespace OfflineEngine
             if (owned != card)
             {
                 card.TriggeredEffects = new List<TriggeredEffect> { InvadeTrigger(), DaedraTrigger() };
-                card.Auras = new List<Aura> { CostAura() };
+                card.Auras = new List<Aura> { CostAura(), ShackleAura() };
                 card.ActionPlayInformation = new List<PlayCardAbility>();
                 if (card.ActivatedAbility == null) card.ActivatedAbility = new ActivatedAbility();
                 owned = card; ownedDescription = Describe(card);
@@ -99,6 +101,21 @@ namespace OfflineEngine
             Aura aura = new Aura { NameForEditor = "Oblivion Gate level 3+" };
             aura.CardRequirements.Add(Level(CardConditionals.AttributeValue.ComparisonType.GreaterThanOrEqualTo, 3));
             aura.EnchantmentsToApply.Add(cheaper);
+            return aura;
+        }
+
+        // ENG-129: the original graph's "shackle" aura, field for field.
+        public static Aura ShackleAura()
+        {
+            AuraEnchantment shackled = new AuraEnchantment { StackCount = new ActionValueData(1) };
+            shackled.Enchantment.AttributeModifications.Add(new EnchantmentAttributeModification(EnchantmentAttributeModificationType.Set, AttributeType.Freeze, 1));
+            shackled.Enchantment.AttributeModifications.Add(new EnchantmentAttributeModification(EnchantmentAttributeModificationType.Set, AttributeType.PermFreeze, 1));
+            shackled.Selectors.Add(Role(CardRole.Self, true));
+            shackled.Selectors.Add(new CardConditionals.Zone { Check = CardConditionals.Zone.Requirement.IsIn, ZoneTypeMask = new GameZoneTypeMask { Bits = GameZoneType.Board } });
+            shackled.Selectors.Add(new CardConditionals.AttributeValue { AttributeName = AttributeType.ImmuneToFreeze, Is = CardConditionals.AttributeValue.ComparisonType.EqualTo, Value = new ConditionalValueData(0) });
+            Aura aura = new Aura { NameForEditor = "shackle" };
+            aura.CardRequirements.Add(new CardRequirements.ZoneRequirement { LhsCard = CardRole.Self, Conditional = new CardConditionals.Zone { Check = CardConditionals.Zone.Requirement.IsIn, ZoneTypeMask = new GameZoneTypeMask { Bits = GameZoneType.Board } } });
+            aura.EnchantmentsToApply.Add(shackled);
             return aura;
         }
 

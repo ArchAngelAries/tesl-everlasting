@@ -358,6 +358,34 @@ namespace OfflineEngine
 
         private static readonly Dictionary<ActiveQuest, string> liveSingle = new Dictionary<ActiveQuest, string>();
 
+        // ENG-23: the deck counters (WinGame, PlayGame: "win N games", "win N games with a Strength deck"...) of a match that
+        // had no board (the tutorial skip). They go through the client's own ActiveQuestUtilities.ExecuteDeckQuestEvent, as
+        // Simulation raises them at match end (winner WinGame, every player PlayGame), and are saved as RecordProgress saves
+        // them. Only the human's StartingDeck, StartingDeckPremiums and StartingDeckColors are read for these goals.
+        public static void DeckCountersWithoutBoard(OfflinePlayerStateData d, PlayerState human, PlayerState opponent, int scenarioId, bool won)
+        {
+            List<ActiveQuest> quests = new List<ActiveQuest>();
+            Dictionary<ActiveQuest, string> keys = new Dictionary<ActiveQuest, string>();
+            foreach (Tracker t in trackers)
+            {
+                if (d.ownedTitles.Contains(t.Key) || (t.Quest.Goal.Type != QuestGoalType.WinGame && t.Quest.Goal.Type != QuestGoalType.PlayGame)) continue;
+                ActiveQuest active = new ActiveQuest { Owner = human.NetId, Quest = t.Quest };
+                quests.Add(active); keys[active] = t.Key;
+            }
+            List<PlayerState> players = new List<PlayerState> { human, opponent };
+            if (won) ActiveQuestUtilities.ExecuteDeckQuestEvent(QuestGoalType.WinGame, quests, null, players, human.NetId, null, MatchMode.Campaign, MatchType.Solo, scenarioId, 1);
+            ActiveQuestUtilities.ExecuteDeckQuestEvent(QuestGoalType.PlayGame, quests, null, players, human.NetId, null, MatchMode.Campaign, MatchType.Solo, scenarioId, 1);
+            foreach (ActiveQuest active in quests)
+            {
+                int added = active.GetValueAddedDuringMatch();
+                if (added <= 0) continue;
+                string key = keys[active];
+                int total = Progress(d, key) + added;
+                SetProgress(d, key, total);
+                if (total >= active.Quest.Goal.Value) Grant(d, key);
+            }
+        }
+
         public static void RecordProgress(Simulation sim, OfflinePlayerStateData d)
         {
             foreach (ActiveQuest active in sim.ActiveQuests)

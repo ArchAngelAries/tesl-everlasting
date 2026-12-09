@@ -298,7 +298,10 @@ namespace OfflineEngine
         {
             public readonly Simulation Sim = new Simulation();
             private readonly IDisposable scope;
-            public LifecycleFixture(GameConfiguration config, int deckId)
+            public LifecycleFixture(GameConfiguration config, int deckId) : this(config, Twelve(deckId), Twelve(deckId)) { }
+            private static List<int> Twelve(int id) { List<int> deck = new List<int>(); for (int n = 0; n < 12; n++) deck.Add(id); return deck; }
+            // ENG-82: each seat's own deck list.
+            public LifecycleFixture(GameConfiguration config, List<int> deck0, List<int> deck1)
             {
                 scope = OrdinaryMatchRules.Prepare(config);
                 try
@@ -307,7 +310,7 @@ namespace OfflineEngine
                     for (int slot = 0; slot < 2; slot++)
                     {
                         PlayerDescription d = new PlayerDescription { PlayerName = "Original targeted summon test " + slot, AvatarCardId = OrdinaryMatchRules.BaseAvatarId, AiOpponentId = 0 };
-                        for (int n = 0; n < 12; n++) { d.Deck.Add(deckId); d.Premium.Add(false); }
+                        foreach (int id in slot == 0 ? deck0 : deck1) { d.Deck.Add(id); d.Premium.Add(false); }
                         info.Users[slot] = new MatchConfiguration.User { CustomDeck = d, Type = PlayerType.AiOpponent, EncryptionKey = new byte[32], ObserverEncryptionKey = new byte[32], SecretKey = "targeted-summon-test-" + slot, SpectatorKey = "targeted-summon-observer-" + slot };
                     }
                     LifecycleRestoration.Start(Sim, null, info); Sim._disableAiDecisions = true;

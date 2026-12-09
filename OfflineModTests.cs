@@ -136,6 +136,150 @@ namespace OfflineEngine
                 OfflineEmotes.FillAiEmote(new MatchPlayerData { isAIPlayer = false, AvatarUniqueName = "AvatarBreton1" }, ref mine);
                 Require(mine.AudioPath == "player-audio" && string.IsNullOrEmpty(mine.EmoteKey.RawKey) && mine.EmoteType == UserEmoteType.Hello, "the player's own emote was changed");
             });
+            test("mod-premium-art-path-and-fallback", delegate {
+                // FRG-17: a premium copy of a mod card asks for its own premium material; the engine answers it with a copy of
+                // an original premium material (the default preset, Cartel Arcanist, unless the card names one), else keeps today's look.
+                const string housecarl = "Mods/sample-skyrim/jarl-s-housecarl";
+                string request = OfflinePremiumArt.MaterialPath(housecarl);
+                Require(request == "mods/sample-skyrim/Premium/jarl-s-housecarl_premium", "Client premium path built wrong: " + request);
+                Require(string.Equals(OfflinePremiumArt.ImageFor(request), housecarl, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(OfflinePremiumArt.ImageFor("MODS/Sample-Skyrim/premium/JARL-S-HOUSECARL_PREMIUM"), housecarl, StringComparison.OrdinalIgnoreCase),
+                    "Premium path not mapped back to the card.");
+                Require(OfflinePremiumArt.ImageFor("contentpack000/cards/visuals/aela_the_huntress/Premium/Aela_the_Huntress_premium") == null
+                    && OfflinePremiumArt.ImageFor("mods/sample-skyrim/jarl-s-housecarl") == null && OfflinePremiumArt.ImageFor("mods/a/Premium/_premium") == null
+                    && OfflinePremiumArt.ImageFor("mods/a/Premium/b/c_premium") == null && OfflinePremiumArt.ImageFor(null) == null, "A non-premium or original path was mapped.");
+                foreach (string slug in new string[] { "jarl-s-housecarl", "bleak-falls-draugr", "greybeard-thu-um", "whiterun-wolfcaller" })
+                {
+                    OfflinePremiumArt.Spec s = OfflinePremiumArt.SpecFor("Mods/sample-skyrim/" + slug);
+                    Require(s != null && s.Preset == OfflinePremiumArt.DefaultPreset && s.MaskFile == null && s.Values.Count == 0, "No default premium look for " + slug);
+                    Require(s.PresetPath != null && s.PresetPath.EndsWith("/Premium/tesl_008_zavi_premium", StringComparison.OrdinalIgnoreCase),
+                        "Default preset path wrong: " + s.PresetPath);
+                }
+                Require(!OfflineMods.Problems.Exists(delegate(string p) { return p.IndexOf("premium", StringComparison.OrdinalIgnoreCase) >= 0; }), "Fixture premium problems reported.");
+                AssetBundleLoadAssetOperation op = null, upper = null, tex = null, ghostOp = null;
+                Require(!OfflineMods.LoadAssetPrefix(request, typeof(Material), ref op) && op is OfflinePremiumArt.PremiumOperation, "Premium material not served.");
+                Require(!OfflineMods.LoadAssetExtPrefix("MODS/SAMPLE-SKYRIM/Premium/Jarl-S-Housecarl_premium", typeof(Material), "mat", ref upper) && upper is OfflinePremiumArt.PremiumOperation,
+                    "Premium material not served for another spelling.");
+                Require(OfflineMods.LoadAssetPrefix(request, typeof(Texture), ref tex) && tex == null, "A texture request took the premium branch.");
+                Require(OfflineMods.LoadAssetPrefix("mods/sample-skyrim/Premium/no-such-card_premium", typeof(Material), ref ghostOp) && ghostOp == null, "An unknown card was served.");
+                // Fallbacks: an unknown preset, a missing or outside mask, and "off" keep today's look (no material, a problem, no exception).
+                OfflinePremiumArt.Spec h = OfflinePremiumArt.SpecFor(housecarl);
+                string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(h.ArtFile));
+                Func<string, string, string> register = delegate(string slug, string json) {
+                    Card ghost = new Card { Name = "FRG-17 test " + slug, Image = "Mods/frg17-test/" + slug, ResourceId = new UniqueResourceId { UniqueName = slug } };
+                    return OfflinePremiumArt.Register(config, "frg17-test", dir, ghost, h.ArtFile, FullSerializer.fsJsonParser.Parse(json).AsDictionary);
+                };
+                Require(register("unknown", "{\"premium\":{\"preset\":\"No Such Original Card\"}}") != null && OfflinePremiumArt.SpecFor("Mods/frg17-test/unknown") == null, "Unknown preset not refused.");
+                Require(register("nomask", "{\"premium\":{\"mask\":\"art/no-such-mask.png\"}}") != null && OfflinePremiumArt.SpecFor("Mods/frg17-test/nomask") == null, "Missing mask not refused.");
+                Require(register("outside", "{\"premium\":{\"mask\":\"../../x.png\"}}") != null && OfflinePremiumArt.SpecFor("Mods/frg17-test/outside") == null, "Mask outside the mod not refused.");
+                Require(register("off", "{\"premium\":{\"off\":true}}") == null && OfflinePremiumArt.SpecFor("Mods/frg17-test/off") == null, "\"off\" not honoured.");
+                Require(register("named", "{\"premium\":{\"preset\":\"cartel arcanist\",\"mask\":\"art/whiterun-wolfcaller.png\",\"values\":{\"_UPanSpeed\":0.03,\"_PanSpeed\":[0,-0.06,0.5,0.1]}}}") == null,
+                    "A named preset with a mask was refused.");
+                OfflinePremiumArt.Spec named = OfflinePremiumArt.SpecFor("Mods/frg17-test/named");
+                Require(named != null && named.PresetPath == h.PresetPath && named.MaskFile != null && named.Values.Count == 2, "Named preset not registered as written.");
+                Texture2D mask = OfflinePremiumArt.DefaultMask();
+                Require(mask.width == 128 && mask.GetPixel(64, 64).a < 0.01f && mask.GetPixel(0, 0).a > 0.5f && mask.GetPixel(0, 0).r == mask.GetPixel(0, 0).a,
+                    "Default premium mask is not a soft edge mask.");
+            });
+            test("mod-premium-own-textures", delegate {
+                // FRG-17 (make their own): a card's "textures" block puts the mod's own pictures on the four moving slots,
+                // repeating, once per card, with the block's tiling; a picture that fails a check keeps the preset's texture.
+                const string housecarl = "Mods/sample-skyrim/jarl-s-housecarl";
+                OfflinePremiumArt.Spec h = OfflinePremiumArt.SpecFor(housecarl);
+                Require(h != null && h.TextureFiles.Count == 0 && h.Tiling.Count == 0 && OfflinePremiumArt.SlotTexture(h, "_Overlay") == null,
+                    "A card without a textures block got own textures.");
+                string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tesl-frg17-textures-" + System.Diagnostics.Process.GetCurrentProcess().Id);
+                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(dir, "art"));
+                Action<string, int, int, bool> png = delegate(string file, int w, int hh, bool clear) {
+                    Texture2D t = new Texture2D(w, hh, TextureFormat.RGBA32, false);
+                    Color32[] px = new Color32[w * hh];
+                    for (int i = 0; i < px.Length; i++) px[i] = new Color32((byte)(i % 251), 128, 200, clear ? (byte)(i % 256) : (byte)255);
+                    t.SetPixels32(px); t.Apply();
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "art/" + file), ImageConversion.EncodeToPNG(t));
+                    UnityEngine.Object.Destroy(t);
+                };
+                png("own-overlay.png", 64, 64, true); png("own-light.png", 64, 64, false); png("wide-pan.png", 60, 40, false); png("opaque-overlay.png", 32, 32, false);
+                Func<string, string, string> register = delegate(string slug, string json) {
+                    Card ghost = new Card { Name = "FRG-17 test " + slug, Image = "Mods/frg17-test/" + slug, ResourceId = new UniqueResourceId { UniqueName = slug } };
+                    return OfflinePremiumArt.Register(config, "frg17-test", dir, ghost, h.ArtFile, FullSerializer.fsJsonParser.Parse(json).AsDictionary);
+                };
+                Require(register("own", "{\"premium\":{\"textures\":{\"overlay\":\"art/own-overlay.png\",\"light\":\"art/own-light.png\",\"pan\":\"art/wide-pan.png\","
+                    + "\"ripple\":\"art/no-such-ripple.png\",\"sparkle\":\"art/own-light.png\",\"tiling\":{\"overlay\":[2,1],\"light\":[3,3,0.5,0.25],\"pan\":[1]}}}}") == null,
+                    "A card with own textures (one missing) was refused.");
+                OfflinePremiumArt.Spec own = OfflinePremiumArt.SpecFor("Mods/frg17-test/own");
+                Require(own != null && own.Preset == OfflinePremiumArt.DefaultPreset && own.TextureFiles.Count == 3 && own.TextureFiles.ContainsKey("_Overlay")
+                    && own.TextureFiles.ContainsKey("_AddOverlay") && own.TextureFiles.ContainsKey("_AddPan") && !own.TextureFiles.ContainsKey("_Distortion"),
+                    "Textures block not parsed: " + (own == null ? "no spec" : string.Join(",", new List<string>(own.TextureFiles.Keys).ToArray())));
+                Require(own.Tiling.Count == 2 && own.Tiling["_Overlay"] == new Vector4(2, 1, 0, 0) && own.Tiling["_AddOverlay"] == new Vector4(3, 3, 0.5f, 0.25f),
+                    "Tiling not parsed as written.");
+                int loads = OfflinePremiumArt.SlotLoads;
+                Texture2D overlay = OfflinePremiumArt.SlotTexture(own, "_Overlay"), light = OfflinePremiumArt.SlotTexture(own, "_AddOverlay");
+                Require(overlay != null && light != null && overlay.wrapMode == TextureWrapMode.Repeat && light.wrapMode == TextureWrapMode.Repeat
+                    && overlay.width == 64 && overlay.mipmapCount > 1 && overlay.name == "own-overlay", "Own textures not loaded repeating and mipmapped.");
+                Require(OfflinePremiumArt.SlotTexture(own, "_Overlay") == overlay && OfflinePremiumArt.SlotLoads == loads + 2, "An own texture was loaded more than once for one card.");
+                Require(OfflinePremiumArt.SlotTexture(own, "_AddPan") == null && OfflinePremiumArt.SlotTexture(own, "_AddPan") == null && OfflinePremiumArt.SlotLoads == loads + 2,
+                    "A 60x40 picture was not refused (or was tried twice).");
+                Require(register("opaque", "{\"premium\":{\"textures\":{\"overlay\":\"art/opaque-overlay.png\"}}}") == null
+                    && OfflinePremiumArt.SlotTexture(OfflinePremiumArt.SpecFor("Mods/frg17-test/opaque"), "_Overlay") == null, "An overlay without transparency was not refused.");
+                Require(register("outside", "{\"premium\":{\"textures\":{\"light\":\"../../x.png\"}}}") == null
+                    && OfflinePremiumArt.SpecFor("Mods/frg17-test/outside").TextureFiles.Count == 0, "A texture outside the mod was taken.");
+                // Containment is exact: a real picture in a sibling folder whose name starts with the mod's ("../<mod>-other/...")
+                // and one just above the mod ("../...") are refused with a log line each, the preset's kept; the mask likewise.
+                string sibling = dir + "-other", above = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(dir), System.IO.Path.GetFileName(dir) + "-above.png");
+                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(sibling, "art"));
+                System.IO.File.Copy(System.IO.Path.Combine(dir, "art/own-overlay.png"), System.IO.Path.Combine(sibling, "art/sib.png"), true);
+                System.IO.File.Copy(System.IO.Path.Combine(dir, "art/own-overlay.png"), above, true);
+                string toSibling = "../" + System.IO.Path.GetFileName(sibling) + "/art/sib.png", toAbove = "../" + System.IO.Path.GetFileName(above);
+                Require(OfflinePremiumArt.Inside(dir, System.IO.Path.Combine(dir, "art/own-overlay.png")) && !OfflinePremiumArt.Inside(dir, System.IO.Path.Combine(sibling, "art/sib.png"))
+                    && !OfflinePremiumArt.Inside(dir, above) && !OfflinePremiumArt.Inside(dir + System.IO.Path.DirectorySeparatorChar, System.IO.Path.Combine(sibling, "art/sib.png")),
+                    "Inside() is not exact.");
+                List<string> warned = new List<string>();
+                Application.LogCallback hear = delegate(string msg, string trace, LogType type) { if (type == LogType.Warning && msg.Contains("is outside the mod's folder")) warned.Add(msg); };
+                Application.logMessageReceived += hear;
+                string sibErr, maskErr;
+                try
+                {
+                    sibErr = register("sibling", "{\"premium\":{\"textures\":{\"overlay\":\"" + toSibling + "\",\"light\":\"" + toAbove + "\"}}}");
+                    maskErr = register("siblingmask", "{\"premium\":{\"mask\":\"" + toSibling + "\"}}");
+                }
+                finally { Application.logMessageReceived -= hear; }
+                OfflinePremiumArt.Spec sib = OfflinePremiumArt.SpecFor("Mods/frg17-test/sibling");
+                Require(sibErr == null && sib != null && sib.TextureFiles.Count == 0 && OfflinePremiumArt.SlotTexture(sib, "_Overlay") == null
+                    && OfflinePremiumArt.SlotTexture(sib, "_AddOverlay") == null, "A picture in a sibling folder or above the mod was taken.");
+                Require(warned.Count == 2 && warned[0].Contains(toSibling) && warned[1].Contains(toAbove), "Expected one log line each, got: " + string.Join(" | ", warned.ToArray()));
+                Require(maskErr != null && maskErr.Contains("outside the mod's folder") && OfflinePremiumArt.SpecFor("Mods/frg17-test/siblingmask") == null,
+                    "A mask in a sibling folder was taken: " + maskErr);
+                try { System.IO.Directory.Delete(sibling, true); System.IO.File.Delete(above); } catch (Exception) { }
+                Shader premium = Shader.Find("Card/Special/Premium");
+                if (premium != null)
+                {   // when the game's premium shader is loaded, the slots themselves: own textures and tiling set, the rest untouched
+                    Material m = new Material(premium);
+                    Texture2D before = new Texture2D(4, 4); m.SetTexture("_Distortion", before); m.SetTextureScale("_AddPan", new Vector2(4, 4));
+                    OfflinePremiumArt.ApplyTextures(m, own);
+                    Require(m.GetTexture("_Overlay") == overlay && m.GetTexture("_AddOverlay") == light && m.GetTexture("_Distortion") == before
+                        && m.GetTextureScale("_Overlay") == new Vector2(2, 1) && m.GetTextureOffset("_AddOverlay") == new Vector2(0.5f, 0.25f) && m.GetTextureScale("_AddPan") == new Vector2(4, 4),
+                        "Own textures or tiling not set on the material.");
+                }
+                try { System.IO.Directory.Delete(dir, true); } catch (Exception) { }
+            });
+            test("match-premium-copies-play-premium", delegate {
+                // ENG-135: a saved deck's premium copies are premium in the match (CustomDeck.Premium -> ServerCard.Premium);
+                // before, every card of a match was regular. Housecarl: 1 regular + 2 premium; Draugr: 2 premium; Wolfcaller: 1 regular.
+                const int housecarl = -1417084127, draugr = -1353236331, wolfcaller = -219964603;
+                SparkleServices.Inventory.Deck saved = new SparkleServices.Inventory.Deck();
+                saved.cards = new List<SparkleServices.Inventory.Deck.DeckCard> {
+                    new SparkleServices.Inventory.Deck.DeckCard { typeHash = housecarl, numRegular = 1, numPremium = 2 },
+                    new SparkleServices.Inventory.Deck.DeckCard { typeHash = draugr, numRegular = 0, numPremium = 2 },
+                    new SparkleServices.Inventory.Deck.DeckCard { typeHash = wolfcaller, numRegular = 1, numPremium = 0 } };
+                Deck built = new Deck();
+                HarmonyLib.AccessTools.Method(typeof(OfflineNativeMatch), "AddSavedCards").Invoke(null, new object[] { built, saved, false });
+                List<int> order = new List<int> { wolfcaller, housecarl, draugr, housecarl, draugr, housecarl };
+                List<bool> flags = OfflineNativeMatch.PremiumFlags(order, built);
+                Require(string.Join(",", flags.ConvertAll(delegate(bool b) { return b ? "P" : "r"; }).ToArray()) == "r,P,P,P,P,r", "Premium flags wrong: "
+                    + string.Join(",", flags.ConvertAll(delegate(bool b) { return b ? "P" : "r"; }).ToArray()));
+                Require(!OfflineNativeMatch.PremiumFlags(order, new Deck()).Contains(true) && !OfflineNativeMatch.PremiumFlags(order, null).Contains(true),
+                    "A deck without saved premium copies (the AI's, a mode's) got premium cards.");
+            });
             test("mod-cardbacks-registered-owned-and-sold", delegate {
                 const string free = "mod.sample-skyrim.cardback.skyrim-heroes", paid = "mod.sample-skyrim.cardback.greybeard-shout";
                 Require(OfflineMods.CardBackKeys.Contains(free) && OfflineMods.CardBackKeys.Contains(paid), "Mod card backs not loaded.");
@@ -546,6 +690,9 @@ namespace OfflineEngine
                     "An unreplaced original was intercepted.");
                 Require(OfflineMods.LoadAssetPrefix(imp.Image, typeof(Material), ref other), "A non-image load of a replaced path was intercepted.");
             });
+            StoryBackdropTests.Run(test, output);   // FRG-16
+            TutorialSkipTests.Run(test, output);    // ENG-23
+            TutorialSkipPopupTests.Run(test, output);   // ENG-23 part 2
         }
 
         private static int Stat(Card card, AttributeType type)

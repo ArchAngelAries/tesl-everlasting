@@ -354,7 +354,7 @@ namespace OfflineEngine
             CustomDeck practiceOpponent = practice ? PracticeOpponent(config, request.aiDifficulty)
                 : arena ? config.CustomDecks.Find(delegate(CustomDeck x) { return x.ResourceId.Id == arenaMatch.deckTypeHash; }) : null;
             if (arena && practiceOpponent == null) throw new InvalidOperationException("Arena opponent deck is absent: " + arenaMatch.deckTypeHash);
-            Deck aiDeck = practiceOpponent == null ? null : AiDeck(config, practiceOpponent, mode != null ? ModeDifficulty(mode, request.aiDifficulty) : request.aiDifficulty);
+            Deck aiDeck = practiceOpponent == null ? null : AiDeck(config, practiceOpponent, mode != null ? ModeDifficulty(mode, request.aiDifficulty) : request.aiDifficulty, arena);
             if (storyBattle != null)
             {   // the opponent plays a practice AI deck at the battle's difficulty unless the battle names a deck
                 Matching.IAiDifficulty level = ModeDifficulty(mode, Matching.IAiDifficulty.Adept);
@@ -438,7 +438,7 @@ namespace OfflineEngine
                     if (slot >= 0) user.CustomDeck.InventoryValues[slot] = opp.UniqueName;
                     else { user.CustomDeck.InventoryTypes.Add("avatar"); user.CustomDeck.InventoryValues.Add(opp.UniqueName); }
                 }
-                foreach (int card in user.CustomDeck.Deck) user.CustomDeck.Premium.Add(false);
+                foreach (bool premium in PremiumFlags(user.CustomDeck.Deck, i == 0 ? playerDeck : null)) user.CustomDeck.Premium.Add(premium);
                 user.ObserverEncryptionKey = null; user.SpectatorKey = string.Empty;
                 user.Rank = i == 0 ? 12 : 11; user.LegendRank = 0; user.AllowTP = true; user.ArenaBonusMatch = false;
                 if (i == 0)
@@ -573,10 +573,15 @@ namespace OfflineEngine
 
         // The AI deck's installed recipe, or its reconstruction (OfflineAiDecks), with the base Avatar.
         private static Deck AiDeck(GameConfiguration config, CustomDeck custom, Matching.IAiDifficulty difficulty)
+        { return AiDeck(config, custom, difficulty, false); }
+
+        // AGT-12: an arena opponent's list comes from the arena rebuild (OfflineAiDecks.ReconstructArena).
+        private static Deck AiDeck(GameConfiguration config, CustomDeck custom, Matching.IAiDifficulty difficulty, bool arena)
         {
             DeckDifficulty wanted = difficulty == Matching.IAiDifficulty.Expert ? DeckDifficulty.Hardest : difficulty == Matching.IAiDifficulty.Adept ? DeckDifficulty.Hard : DeckDifficulty.Normal;
             PresetDeck preset = custom.Decks.Find(delegate(PresetDeck p) { return p.Difficulty == wanted; }) ?? custom.Decks[0];
-            List<DeckCardInfo> recipe = preset.Cards != null && preset.Cards.Count > 0 ? preset.Cards : OfflineAiDecks.Reconstruct(config, custom, preset);
+            List<DeckCardInfo> recipe = preset.Cards != null && preset.Cards.Count > 0 ? preset.Cards
+                : arena ? OfflineAiDecks.ReconstructArena(config, custom, preset) : OfflineAiDecks.Reconstruct(config, custom, preset);
             Deck deck = new Deck();
             deck.Name = custom.ResourceId.UniqueName;
             deck.AvatarCardId = OrdinaryMatchRules.BaseAvatarId;
@@ -684,9 +689,35 @@ namespace OfflineEngine
         // nothing missing are left to the client's own checks, as before. The saved deck is not changed.
         internal sealed class InvalidDeckException : Exception { public InvalidDeckException(string message) : base(message) { } }
 
+        // ENG-135: a saved deck's premium copies play as premium (ServerCard.Premium, LifecycleRestoration), as in the original
+        // game; before, every card of a match was regular. Recorded per built deck: id -> premium copies.
+        private static readonly Dictionary<Deck, Dictionary<int, int>> premiumCopies = new Dictionary<Deck, Dictionary<int, int>>();
+
+        // One flag per card of the match deck, in its order: the first numPremium copies of each card are premium.
+        internal static List<bool> PremiumFlags(IEnumerable<int> cards, Deck built)
+        {
+            List<bool> flags = new List<bool>();
+            Dictionary<int, int> premium, left = new Dictionary<int, int>();
+            lock (premiumCopies) { if (built == null || !premiumCopies.TryGetValue(built, out premium)) premium = null; }
+            if (premium != null) foreach (KeyValuePair<int, int> e in premium) left[e.Key] = e.Value;
+            foreach (int card in cards)
+            {
+                int n;
+                bool isPremium = left.TryGetValue(card, out n) && n > 0;
+                if (isPremium) left[card] = n - 1;
+                flags.Add(isPremium);
+            }
+            return flags;
+        }
+
         private static void AddSavedCards(Deck built, SparkleServices.Inventory.Deck saved, bool eventBattle)
         {
             int cards = 0, missing = 0;
+            Dictionary<int, int> premium = new Dictionary<int, int>();
+            foreach (SparkleServices.Inventory.Deck.DeckCard entry in saved.cards)
+                if (entry.numPremium > 0 && GameManager.Instance.GetCard(entry.typeHash) != null)
+                    premium[entry.typeHash] = (premium.ContainsKey(entry.typeHash) ? premium[entry.typeHash] : 0) + entry.numPremium;
+            lock (premiumCopies) { premiumCopies.Clear(); if (premium.Count > 0) premiumCopies[built] = premium; }
             HashSet<CardSubtype> attributes = new HashSet<CardSubtype>();
             foreach (SparkleServices.Inventory.Deck.DeckCard entry in saved.cards)
             {

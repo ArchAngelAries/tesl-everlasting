@@ -196,6 +196,11 @@ namespace OfflineEngine
                         for (int n = 0; n < card.Count; n++) SeedCard(sim, player, card.Id, false, extra.ZoneName, 0);
             foreach (ServerCard card in sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, uid, GameZoneName.Deck))
             { card.StartedInDeck = true; player.StartingDeck.Add(card.CardId); player.StartingDeckPremiums.Add(card.Premium); }
+            // ENG-82: "If you started the game with no duplicate cards in your deck" (Siege of Stros M'Kai, Morokei, the Deathless,
+            // Seht's Masterwork) reads the player's SingletonDeck, which nothing set. Fixed here, from the deck the match starts with
+            // (scenario decks and cards a setup puts in the deck included, before the opening hand); a card and its alternate version
+            // are one card, as the client's deck builder counts them. Left unset (0) for a deck with a repeat, as the original server sent it.
+            if (IsSingletonDeck(player.StartingDeck)) player.SetAttribute(AttributeType.SingletonDeck, 1);
             // The intro's class icons use the actual final seeded deck, including
             // scenario overrides. Reuse the shipped deck color calculation.
             Deck displayDeck = new Deck();
@@ -217,6 +222,27 @@ namespace OfflineEngine
             ServerCard avatar = SeedCard(sim, player, avatarId, false, GameZoneName.AvatarDeck, 0);
             if (healthOverride > 0 && player.IsHuman)
             { avatar.SetAttribute(AttributeType.StartingHealth, healthOverride); avatar.SetAvatarHealthPreGame(healthOverride); }
+        }
+
+        // ENG-82: true when no two cards of the deck are the same card (an alternate version counts as its base card).
+        internal static bool IsSingletonDeck(List<int> deck)
+        {
+            if (deck == null || deck.Count == 0) return false;
+            Dictionary<int, bool> seen = new Dictionary<int, bool>();
+            foreach (int id in deck)
+            {
+                int key = BaseCardId(id);
+                if (seen.ContainsKey(key)) return false;
+                seen[key] = true;
+            }
+            return true;
+        }
+        internal static int BaseCardId(int id)
+        {
+            Card card = GameManager.Instance.GetCard(id);
+            if (card == null || card.AlternateOfCard == null) return id;
+            int alternate = card.AlternateOfCard.resourceId;
+            return alternate == 0 || alternate == UniqueResourceId.GetInvalid().Id ? id : alternate;
         }
 
         private static void CopyAttributes(PlayerDefinition definition, PlayerState player)
@@ -386,6 +412,10 @@ namespace OfflineEngine
             {
                 if (turn.CurrentCommandItem == null)
                 { OfflineDoubleCards.SplitHands(sim, turn); turn.CurrentCommandItem = sim.CardCatalog.GenerateCardCommandItem(sim.CurrentPlayer, sim.CurrentOpponents[0], sim.Players); Send(sim); }
+                // ENG-140 (ENG-127, Nexus bug 1188507): what this tick's ProcessDiscards / FlushDeathrattleZone wrote after the list
+                // was sent (an aura refresh after a combat death, the discard of an item whose wielder died) waited for the next action.
+                // Send it now with the same list (same ListUid, no new FloatingCards); with nothing unsent, NothingToSend skips it.
+                else if (SendWaitingWithSameList) Send(sim);
                 sim.GetPlayerDecision(turn);
                 return;
             }
@@ -399,6 +429,8 @@ namespace OfflineEngine
                 Send(sim);
             }
         }
+
+        public static bool SendWaitingWithSameList = true;   // ENG-140; false only in the tests that show the old timing
 
         private static readonly System.Reflection.FieldInfo historyMessages = AccessTools.Field(typeof(HistoryLog), "_messageLog");
         private static readonly System.Reflection.FieldInfo historySentIndex = AccessTools.Field(typeof(HistoryLog), "_lastMessageSentIndex");

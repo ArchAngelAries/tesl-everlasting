@@ -16,7 +16,17 @@ namespace OfflineEngine
         private static readonly HashSet<EnchantmentInstance> owned = new HashSet<EnchantmentInstance>();
         public static int OwnedCount { get { return owned.Count; } }
 
-        public static void Apply(ServerEffectUtilities.TriggerGameState gs)
+        // ENG-106 family (ENG-127): DecisionRestoration.ProcessDiscards and DiscardDying recompute auras in an engine tick with no
+        // history event open, and HistoryLog.AddInstant drops an instant written then, so the client kept the card's old stats.
+        // Called with the acting player, the refresh is written inside its own EventTrigger when no event is open (only when there
+        // is a refresh to write). Other callers run inside an event and are unchanged. OpenEventForRefresh = false is for the test
+        // that shows the old drop.
+        internal static bool OpenEventForRefresh = true;
+        private static readonly System.Reflection.FieldInfo openHeaders = HarmonyLib.AccessTools.Field(typeof(HistoryLog), "_openHeaderCount");
+
+        public static void Apply(ServerEffectUtilities.TriggerGameState gs) { Apply(gs, null); }
+
+        public static void Apply(ServerEffectUtilities.TriggerGameState gs, PlayerState eventPlayer)
         {
             if (gs.CardCatalog == null || gs.Players == null || gs.Players.Count < 2) return;
             ServerCardCatalog catalog = gs.CardCatalog;
@@ -33,7 +43,10 @@ namespace OfflineEngine
             List<ServerCard> affected = new List<ServerCard>();
             foreach (ServerCard source in all)
             {
-                if (source.CurrentGameZoneType != GameZoneType.Board || source.IsDying() || source.Auras == null || source.Auras.Count == 0) continue;
+                // ENG-134: a card in the hand is a source too, but only for an aura whose own zone condition lists Hand ("Self is in
+                // Board, Hand": Spoils of War, Debilitate, Hero of Anvil and the other self-discounts). Board sources are unchanged.
+                bool inHand = source.CurrentGameZoneType == GameZoneType.Hand;
+                if ((source.CurrentGameZoneType != GameZoneType.Board && !inHand) || source.IsDying() || source.Auras == null || source.Auras.Count == 0) continue;
                 PlayerState self = gs.Players.Find(delegate(PlayerState p) { return p.NetId == source.OwnerNetId; });
                 PlayerState opponent = gs.Players.Find(delegate(PlayerState p) { return p.NetId != source.OwnerNetId; });
                 if (self == null) continue;
@@ -41,7 +54,7 @@ namespace OfflineEngine
                 PlayerConditionalArguments pa = new PlayerConditionalArguments(catalog, self, self, null, null, opponent);
                 foreach (Aura aura in source.Auras)
                 {
-                    if (!Met(aura, ca, pa)) continue;
+                    if ((inHand && !ListsZone(aura, GameZoneType.Hand)) || !Met(aura, ca, pa)) continue;
                     foreach (AuraEnchantment ae in aura.EnchantmentsToApply)
                     {
                         int stacks = ActionValueData.EvaluateValue(ae.StackCount, ca, pa, default(TriggerConditionalArguments), gs.RandomGenerator);
@@ -74,7 +87,11 @@ namespace OfflineEngine
                 }
             owned.RemoveWhere(delegate(EnchantmentInstance x) { return x == null; });
             foreach (ServerCard card in affected) card.RecalculateEnchantmentsWithTriggers(gs, null);
-            if (affected.Count > 0 && gs.Log != null) HistoryLoggingUtilities.LogFullCardRefresh(gs.Log, catalog, affected, false);
+            if (affected.Count == 0 || gs.Log == null) return;
+            bool open = OpenEventForRefresh && eventPlayer != null && openHeaders != null && (int)openHeaders.GetValue(gs.Log) <= 0;
+            if (open) gs.Log.StartEvent(CcgRpc.HistoryType.EventTrigger, eventPlayer.NetId, CardNetUid.GetInvalid(), CardNetUid.GetInvalid(), -1);
+            try { HistoryLoggingUtilities.LogFullCardRefresh(gs.Log, catalog, affected, false); }
+            finally { if (open) gs.Log.EndEvent(); }
         }
 
         // Lane auras (LaneTrigger.AuraEnchantments over each lane's creatures, as the surviving private
@@ -121,6 +138,19 @@ namespace OfflineEngine
             target.AddEnchantment(gs, instance, target);
             owned.Add(instance);
             if (!affected.Contains(target)) affected.Add(target);
+        }
+
+        // True when the aura's own card requirements say "Self is in" a zone mask that includes this zone (the graph's source zones).
+        public static bool ListsZone(Aura aura, GameZoneType zone)
+        {
+            if (aura == null || aura.CardRequirements == null) return false;
+            foreach (ICardRequirement r in aura.CardRequirements)
+            {
+                CardRequirements.ZoneRequirement z = r as CardRequirements.ZoneRequirement;
+                if (z != null && z.LhsCard == CardRole.Self && z.Conditional != null && z.Conditional.Check == CardConditionals.Zone.Requirement.IsIn
+                    && GameZone.IsTypeInMask(zone, z.Conditional.ZoneTypeMask)) return true;
+            }
+            return false;
         }
 
         private static bool Met(Aura aura, CardConditionalArguments ca, PlayerConditionalArguments pa)

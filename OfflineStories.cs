@@ -45,6 +45,7 @@ namespace OfflineEngine
 
         public static void Install(Harmony harmony)
         {
+            OfflineStoryBackdrop.Install(harmony);   // FRG-16
             harmony.Patch(AccessTools.Method(typeof(StoryPickerWin), "Awake"), null, new HarmonyMethod(typeof(OfflineStories).GetMethod("PickerAwakePostfix")), null, null, null);
             harmony.Patch(AccessTools.Method(typeof(StoryPickerWin), "ShowStoryPickerElements"), null, new HarmonyMethod(typeof(OfflineStories).GetMethod("PickerShowPostfix")), null, null, null);
             harmony.Patch(AccessTools.Method(typeof(Scenario), "ScenarioAllowsUserDeckSelection"), null, new HarmonyMethod(typeof(OfflineStories).GetMethod("DeckSelectionPostfix")), null, null, null);
@@ -75,7 +76,7 @@ namespace OfflineEngine
 
         private sealed class Ctx
         {
-            public GameConfiguration Config; public string ModId, Key, Dir; public List<string> Problems; public Campaign Template;
+            public GameConfiguration Config; public string ModId, Key, Dir, Root; public List<string> Problems; public Campaign Template;
             public string ActSlug, ChapterSlug; public Scenario DefaultScenario; public AiOpponent DefaultAi; public bool Master = true;
         }
 
@@ -84,7 +85,8 @@ namespace OfflineEngine
         {
             if (string.IsNullOrEmpty(value)) return fallback;
             if (value.StartsWith("asset:", StringComparison.OrdinalIgnoreCase)) return value.Substring(6);
-            string file = Path.Combine(c.Dir, value);
+            string file = OfflineModPaths.Join(c.Root, c.Dir, value, c.ModId, c.Key + " image", c.Problems);
+            if (file == null) return fallback;
             if (!File.Exists(file)) { c.Problems.Add(c.Key + ": image missing: " + value); return fallback; }
             string asset = OfflineMods.ImagePrefix + c.ModId + "/stories/" + c.Key.Substring(c.ModId.Length + 1) + "/" + Path.GetFileNameWithoutExtension(value);
             OfflineMods.AddArt(asset, file);
@@ -113,7 +115,7 @@ namespace OfflineEngine
         private static void LoadStory(GameConfiguration config, string modId, string dir, Dictionary<string, fsData> d, List<string> problems)
         {
             string slug = S(d, "slug", Path.GetFileName(dir));
-            Ctx c = new Ctx { Config = config, ModId = modId, Key = modId + "/" + slug, Dir = dir, Problems = problems };
+            Ctx c = new Ctx { Config = config, ModId = modId, Key = modId + "/" + slug, Dir = dir, Root = OfflineModPaths.RootOf(OfflineModPaths.RootOf(dir)), Problems = problems };
             c.Template = FindCampaign(config, S(d, "template", "DBH"));
             if (c.Template == null || c.Template.Acts.Count == 0 || c.Template.Acts[0].Chapters.Count == 0) throw new InvalidOperationException("no installed template story");
             c.DefaultScenario = config.Scenarios.Find(delegate(Scenario x) { return x.ResourceId.UniqueName == "Default"; });
@@ -134,6 +136,9 @@ namespace OfflineEngine
             campaign.IsLinear = false; campaign.IsPuzzle = false;
             string skin = S(d, "skin", "template");
             campaign.EpisodeSelectSkin = skin == "none" ? "" : skin == "template" ? c.Template.EpisodeSelectSkin : FindCampaign(config, skin).EpisodeSelectSkin;
+            // FRG-16: the story's own picture behind its episode screen
+            campaign.EpisodeSelectSkin = OfflineStoryBackdrop.FromStory(campaign.EpisodeSelectSkin, campaign.ResourceId.Id, S(d, "background", null), S(d, "background_place", OfflineStoryBackdrop.PlaceScreen), c.Dir, c.Key,
+                delegate(string value) { return Img(c, value, null); }, problems);
 
             List<Dictionary<string, fsData>> acts = L(d, "acts");
             for (int a = 0; a < acts.Count; a++)
@@ -293,8 +298,9 @@ namespace OfflineEngine
                 string voice = S(ld, "voice", null);
                 if (!string.IsNullOrEmpty(voice))
                 {
-                    string file = Path.Combine(c.Dir, voice);
-                    if (File.Exists(file)) { data.DialogueAudio = VoicePrefix + path + "." + i; voices[data.DialogueAudio] = file; OfflineAudio.AddPreload(file); }
+                    string file = OfflineModPaths.Join(c.Root, c.Dir, voice, c.ModId, path + " voice", c.Problems);
+                    if (file == null) { }
+                    else if (File.Exists(file)) { data.DialogueAudio = VoicePrefix + path + "." + i; voices[data.DialogueAudio] = file; OfflineAudio.AddPreload(file); }
                     else c.Problems.Add(path + ": voice file missing: " + voice);
                 }
                 List<ChapterEventOutcome> lineRequires = Outcomes(c, ld, "requires");

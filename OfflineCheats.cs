@@ -132,8 +132,53 @@ namespace OfflineEngine
             deck.Sort(delegate(ServerCard a, ServerCard b) {
                 int c = a.QueryAttribute(AttributeType.ManaCost).Value.CompareTo(b.QueryAttribute(AttributeType.ManaCost).Value);
                 if (c == 0) c = string.CompareOrdinal(a.GetCardName(), b.GetCardName());
+                if (c == 0) c = a.CardId.CompareTo(b.CardId);   // ENG-143: copies of one card stay together
                 return c != 0 ? c : a.NetUid.Id.CompareTo(b.NetUid.Id); });
             return deck;
+        }
+
+        // ENG-143: the menu's pickers step over the copies of one card. From index, the nearest entry in direction dir (+1 or -1,
+        // wrapping) whose card type differs, returned as the first entry of its run of equal neighbours; index itself (its run's
+        // first entry) when every entry is the same card.
+        public static int StepPick(IList<int> ids, int index, int dir)
+        {
+            int n = ids.Count;
+            if (n == 0) return -1;
+            if (index < 0 || index >= n) index = 0;
+            for (int k = 1; k < n; k++)
+            {
+                int j = ((index + dir * k) % n + n) % n;
+                if (ids[j] != ids[index]) return RunStart(ids, j);
+            }
+            return RunStart(ids, index);
+        }
+
+        // The first entry of the run of equal neighbours that index is in.
+        public static int RunStart(IList<int> ids, int index)
+        {
+            while (index > 0 && ids[index - 1] == ids[index]) index--;
+            return index;
+        }
+
+        // How many neighbouring entries from index on are the same card (the picker's "(x3)").
+        public static int Copies(IList<int> ids, int index)
+        {
+            int n = 0;
+            for (int j = index; j < ids.Count && ids[j] == ids[index]; j++) n++;
+            return n;
+        }
+
+        public static List<int> TypeIds(List<ServerCard> cards)
+        {
+            List<int> ids = new List<int>();
+            foreach (ServerCard c in cards) ids.Add(c.CardId);
+            return ids;
+        }
+
+        public static string CopiesText(IList<int> ids, int index)
+        {
+            int n = Copies(ids, index);
+            return n > 1 ? "  (x" + n + ")" : "";
         }
 
         public const int HandLimit = 10;
@@ -427,12 +472,14 @@ namespace OfflineEngine
             List<ServerCard> pile = why == null ? OfflineCheats.DiscardPile(s) : new List<ServerCard>();
             if (pile.Count > 0)
             {
-                if (discardPick < 0 || discardPick >= pile.Count) discardPick = pile.Count - 1;
+                List<int> pileIds = OfflineCheats.TypeIds(pile);
+                if (discardPick < 0 || discardPick >= pile.Count) discardPick = OfflineCheats.RunStart(pileIds, pile.Count - 1);
                 GUILayout.Label("Discard pile (" + pile.Count + "):");
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("<", GUILayout.Width(28))) discardPick = (discardPick + pile.Count - 1) % pile.Count;
-                GUILayout.Label(pile[discardPick].GetCardName());
-                if (GUILayout.Button(">", GUILayout.Width(28))) discardPick = (discardPick + 1) % pile.Count;
+                // ENG-143: the arrows step to the next different card; equal neighbours show once, with their count
+                if (GUILayout.Button("<", GUILayout.Width(28))) discardPick = OfflineCheats.StepPick(pileIds, discardPick, -1);
+                GUILayout.Label(pile[discardPick].GetCardName() + OfflineCheats.CopiesText(pileIds, discardPick));
+                if (GUILayout.Button(">", GUILayout.Width(28))) discardPick = OfflineCheats.StepPick(pileIds, discardPick, 1);
                 GUILayout.EndHorizontal();
                 if (GUILayout.Button("Return it to your hand")) { Match(OfflineCheats.MatchCheat.ReturnFromDiscard, discardPick); discardPick = -1; }
             }
@@ -441,12 +488,15 @@ namespace OfflineEngine
             List<ServerCard> deckCards = why == null ? OfflineCheats.DeckCards(s) : new List<ServerCard>();
             if (deckCards.Count > 0)
             {
+                List<int> deckIds = OfflineCheats.TypeIds(deckCards);
                 if (deckPick < 0 || deckPick >= deckCards.Count) deckPick = 0;
+                deckPick = OfflineCheats.RunStart(deckIds, deckPick);
                 GUILayout.Label("Deck (" + deckCards.Count + "):");
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("<", GUILayout.Width(28))) deckPick = (deckPick + deckCards.Count - 1) % deckCards.Count;
-                GUILayout.Label(deckCards[deckPick].QueryAttribute(AttributeType.ManaCost).Value + "  " + deckCards[deckPick].GetCardName());
-                if (GUILayout.Button(">", GUILayout.Width(28))) deckPick = (deckPick + 1) % deckCards.Count;
+                // ENG-143: the arrows step to the next different card (copies of one card sit together); the label shows the copies
+                if (GUILayout.Button("<", GUILayout.Width(28))) PressDeckArrow(-1);
+                GUILayout.Label(deckCards[deckPick].QueryAttribute(AttributeType.ManaCost).Value + "  " + deckCards[deckPick].GetCardName() + OfflineCheats.CopiesText(deckIds, deckPick));
+                if (GUILayout.Button(">", GUILayout.Width(28))) PressDeckArrow(1);
                 GUILayout.EndHorizontal();
                 if (GUILayout.Button("Take it into your hand")) Match(OfflineCheats.MatchCheat.TakeFromDeck, deckPick);
             }
@@ -478,6 +528,30 @@ namespace OfflineEngine
         }
 
         private void Meta(Func<OfflinePlayerStateData, string> change) { Meta(true, change); }
+
+        // the deck picker's arrows (also pressed by the hidden script diagnostic's "f10 deck" command)
+        internal void PressDeckArrow(int dir)
+        {
+            List<ServerCard> deckCards = OfflineCheats.DeckCards(OfflineNativeMatch.CurrentSimulation);
+            deckPick = OfflineCheats.StepPick(OfflineCheats.TypeIds(deckCards), deckPick, dir);
+        }
+
+        // Hidden script diagnostic ("f10 open|close|deck <dir>", ENG-143): the window and its deck picker, for frames.
+        internal static string ScriptCommand(string[] w)
+        {
+            OfflineCheatMenu menu = UnityEngine.Object.FindObjectOfType<OfflineCheatMenu>();
+            if (menu == null) return "REFUSED no F10 window";
+            if (w.Length > 1 && w[1] == "open") { menu.open = true; return "open"; }
+            if (w.Length > 1 && w[1] == "close") { menu.open = false; return "closed"; }
+            if (w.Length > 2 && w[1] == "deck")
+            {
+                menu.PressDeckArrow(int.Parse(w[2]));
+                List<ServerCard> deck = OfflineCheats.DeckCards(OfflineNativeMatch.CurrentSimulation);
+                if (menu.deckPick < 0 || menu.deckPick >= deck.Count) return "deck empty";
+                return "deck " + menu.deckPick + " of " + deck.Count + ": " + deck[menu.deckPick].GetCardName() + OfflineCheats.CopiesText(OfflineCheats.TypeIds(deck), menu.deckPick);
+            }
+            return "REFUSED f10 open|close|deck <dir>";
+        }
 
         private void PressMakeAllPremium() { Meta(delegate(OfflinePlayerStateData d) { return OfflineCheats.MakeAllPremium(d) + " card copies are premium now."; }); }
 

@@ -50,12 +50,20 @@ namespace OfflineEngine
             {
                 string line = raw.Trim();
                 if (line.Length == 0 || line[0] == '#') continue;
+                // "frame=<seconds>" on any line: the frame is taken that long after the command (default 6 s; wait N: N s),
+                // e.g. to catch an action's animation in flight. The option is removed before the command runs.
+                float seconds = 6f, parsed, frameAfter = -1f;
+                List<string> kept = new List<string>();
+                foreach (string word in line.Split(' '))
+                    if (word.StartsWith("frame=", StringComparison.Ordinal) && float.TryParse(word.Substring(6), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out parsed)) frameAfter = parsed;
+                    else kept.Add(word);
+                line = string.Join(" ", kept.ToArray());
                 string result;
                 try { result = Step(sim, human, line.Split(' '), prefix); }
                 catch (Exception ex) { result = "FAILED " + ex.Message; }
-                float seconds = 6f, parsed;
                 string[] words = line.Split(' ');
                 if (words[0] == "wait" && words.Length > 1 && float.TryParse(words[1], out parsed)) seconds = parsed;
+                if (frameAfter >= 0f) seconds = frameAfter;
                 yield return new WaitForSeconds(seconds);
                 Record(sim, human, log, prefix, ++step, line + " -> " + result);
                 yield return new WaitForSeconds(1f);   // the frame is written at the end of a frame
@@ -91,6 +99,7 @@ namespace OfflineEngine
                     File.WriteAllText(prefix + "script-inspect.txt", text.ToString());
                     return "ok";
                 case "wait": return "ok";
+                case "f10": return OfflineCheatMenu.ScriptCommand(w);   // ENG-143: the F10 window's deck picker, for frames
                 case "ok":
                     foreach (UnityEngine.UI.Button b in UnityEngine.Object.FindObjectsOfType<UnityEngine.UI.Button>())
                         if (b.isActiveAndEnabled && b.interactable && OfflineStoryDiagnostic.Label(b) == "OK") { b.onClick.Invoke(); return "pressed"; }
@@ -112,6 +121,16 @@ namespace OfflineEngine
                     Setup(sim, human, delegate(ServerEffectUtilities.TriggerGameState gs) {
                         made = PlayerActions.CreateToken.StaticExecute(gs, null, GameManager.Instance.GetCard(int.Parse(w[2])), false, GameZoneType.Board, p, owner.NetId, 1, -1, null); });
                     return made != null && made.Count == 1 ? "setup uid " + made[0].NetUid.Id : "FAILED no token";
+                }
+                case "lane":
+                {
+                    // "lane <index> <CardLaneType>": that lane becomes the type on both sides (the native ChangeLaneType, with its history)
+                    int index = int.Parse(w[1]);
+                    CardLaneType type = (CardLaneType)Enum.Parse(typeof(CardLaneType), w[2]);
+                    Setup(sim, human, delegate(ServerEffectUtilities.TriggerGameState gs) {
+                        foreach (PlayerState p in sim.Players)
+                            PlayerActions.ChangeLaneType.StaticExecute(gs.Log, sim.CardCatalog, p, sim.CardCatalog.QueryCreatureBoardLaneType(p.NetId, index), type); });
+                    return "setup lanes " + sim.CardCatalog.QueryCreatureBoardLaneType(human.NetId, 0) + " " + sim.CardCatalog.QueryCreatureBoardLaneType(human.NetId, 1);
                 }
                 case "item":
                 {
@@ -258,6 +277,8 @@ namespace OfflineEngine
         {
             string[] r = reference.Split(':');
             if (r[0] == "uid") return sim.CardCatalog.FindDynamicCard(new CardNetUid(int.Parse(r[1])));
+            // ENG-137: "prophecy:me" is the card waiting in that side's Prophecy window (a rune break's or a forced play's)
+            if (r[0] == "prophecy") return sim.CardCatalog.FindCardInDynamicZone(delegate(ServerCard c) { return true; }, Side(sim, human, r[1]).NetId, GameZoneName.Prophecy);
             PlayerState owner = Side(sim, human, r[0] == "avatar" ? r[1] : r[2]);
             if (r[0] == "avatar") return sim.CardCatalog.FindCardInDynamicZone(delegate(ServerCard c) { return c.HasSubtype(CardSubtype.Avatar); }, owner.NetId, GameZoneName.AvatarBoard);
             int id = int.Parse(r[1]), index = r.Length > 3 ? int.Parse(r[3]) : 0;
@@ -317,6 +338,8 @@ namespace OfflineEngine
                             .Append(' ').Append(c.GetCardName()).Append(' ').Append(c.QueryAttribute(AttributeType.Attack).Value).Append('/').Append(c.CurrentHealth)
                             .Append(" cost ").Append(c.QueryAttribute(AttributeType.ManaCost).Value);
                         foreach (AttributeType a in Shown) if (c.QueryAttribute(a).Value > 0) log.Append(' ').Append(a);
+                        if (c.QueryAttribute(AttributeType.TotalUsesAllowed).Value > 0)   // ENG-79: the server's count beside the frame's uses-left number
+                            log.Append(" uses ").Append(c.TotalAbilityUse).Append('/').Append(c.QueryAttribute(AttributeType.TotalUsesAllowed).Value);
                         if (step == 0)
                         {
                             Card def = GameManager.Instance.GetCard(c.CardId);

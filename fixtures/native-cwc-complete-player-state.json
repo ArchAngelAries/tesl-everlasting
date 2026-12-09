@@ -2633,18 +2633,6 @@
             "bundleKey": "cardpack_core",
             "numRemaining": 4,
             "deliveryMode": "manual"
-        },
-        {
-            "packageId": 3,
-            "bundleKey": "cardpack_mod_tesl-lore-and-legends_lore-and-legends-pack",
-            "numRemaining": 1,
-            "deliveryMode": "manual"
-        },
-        {
-            "packageId": 4,
-            "bundleKey": "cardpack_mod_tesl-followers_followers-pack",
-            "numRemaining": 1,
-            "deliveryMode": "manual"
         }
     ],
     "nextPackageId": 4,

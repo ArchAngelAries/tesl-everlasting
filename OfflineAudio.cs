@@ -62,8 +62,9 @@ namespace OfflineEngine
                 Replacement rep = new Replacement { Target = r["target"].AsString, ModId = modId, Volume = r.ContainsKey("volume") ? (float)r["volume"].AsDouble : 1f };
                 foreach (fsData f in r["files"].AsList)
                 {
-                    string file = Path.Combine(Path.Combine(dir, "audio"), f.AsString);
-                    if (File.Exists(file)) rep.Files.Add(file); else problems.Add(modId + ": audio " + rep.Target + " file missing: " + f.AsString);
+                    string file = OfflineModPaths.Join(dir, Path.Combine(dir, "audio"), f.AsString, modId, "audio " + rep.Target + " file", problems);
+                    if (file == null) { }
+                    else if (File.Exists(file)) rep.Files.Add(file); else problems.Add(modId + ": audio " + rep.Target + " file missing: " + f.AsString);
                 }
                 if (rep.Files.Count > 0) Replacements[rep.Target] = rep;      // a later mod wins
             }
@@ -81,8 +82,9 @@ namespace OfflineEngine
             if (json.ContainsKey("audio") && json["audio"].IsDictionary)
                 foreach (KeyValuePair<string, fsData> line in json["audio"].AsDictionary)
                 {
-                    string file = Path.Combine(dir, line.Value.AsString);
-                    if (Array.IndexOf(Slots, line.Key) < 0 && Array.IndexOf(ShoutSlots, line.Key) < 0) problems.Add(modId + ": card " + mc.Slug + " unknown voice line " + line.Key);
+                    string file = OfflineModPaths.Join(dir, dir, line.Value.AsString);
+                    if (file == null) OfflineModPaths.Refuse(modId + ": card " + mc.Slug + " voice " + line.Key, line.Value.AsString, problems);
+                    else if (Array.IndexOf(Slots, line.Key) < 0 && Array.IndexOf(ShoutSlots, line.Key) < 0) problems.Add(modId + ": card " + mc.Slug + " unknown voice line " + line.Key);
                     else if (!File.Exists(file)) problems.Add(modId + ": card " + mc.Slug + " " + line.Key + " file missing");
                     else mc.Lines[line.Key] = file;
                 }

@@ -158,7 +158,8 @@ namespace OfflineEngine
 
         private static Texture2D LoadTex(OfflineBoards.Board board, string rel)
         {
-            string file = Path.Combine(board.Dir, rel);
+            string file = OfflineModPaths.Join(OfflineModPaths.RootOf(board.Dir), board.Dir, rel);
+            if (file == null) { Problem(board, OfflineModPaths.Refusal("texture", rel)); return null; }
             if (!File.Exists(file)) { Problem(board, "missing file " + rel); return null; }
             try { return OfflineModels.Texture(file, false); } catch (Exception ex) { Problem(board, ex.Message); return null; }
         }
@@ -245,13 +246,15 @@ namespace OfflineEngine
             Texture2D tex = Has(d, "texture") ? LoadTex(board, d["texture"].AsString) : null;
             if (Has(d, "model"))
             {
-                string file = Path.Combine(board.Dir, d["model"].AsString);
+                string file = OfflineModPaths.Join(OfflineModPaths.RootOf(board.Dir), board.Dir, d["model"].AsString);
+                if (file == null) { Problem(board, OfflineModPaths.Refusal("model", d["model"].AsString)); return false; }
                 if (!File.Exists(file)) { Problem(board, "missing model " + d["model"].AsString); return false; }
-                go = OfflineModels.Load(file, tex);
+                go = OfflineModels.Load(file, tex, OfflineModPaths.RootOf(board.Dir));
             }
             else if (Has(d, "image"))
             {
-                string file = Path.Combine(board.Dir, d["image"].AsString);
+                string file = OfflineModPaths.Join(OfflineModPaths.RootOf(board.Dir), board.Dir, d["image"].AsString);
+                if (file == null) { Problem(board, OfflineModPaths.Refusal("image", d["image"].AsString)); return false; }
                 if (!File.Exists(file)) { Problem(board, "missing image " + d["image"].AsString); return false; }
                 go = OfflineModels.ImagePlane(file, Has(d, "width") ? Fl(d["width"]) : 10f);
             }

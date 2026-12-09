@@ -562,7 +562,10 @@ namespace OfflineEngine
                         throw;
                     }
                 }
-                if (source.CurrentGameZoneType == GameZoneType.Hand)
+                // ENG-124: only the actions whose own graph puts them back in a hand (Zaria's Poison 522832963, Paint Bucket 553654387,
+                // Mine Cart 593989342 to the opponent's) may end in a hand, and only when their cost was paid; any other card left there is stuck.
+                if (source.CurrentGameZoneType == GameZoneType.Hand && !((source.CardId == 522832963 || source.CardId == 553654387 || source.CardId == 593989342)
+                    && s.Players[player].QueryAttribute(AttributeType.Mana).Value == 30 - cost))
                     throw new InvalidOperationException("card stayed in hand after play (lanes " + command.LaneTargets.Count + ", targets " + command.PlayTargets.Count
                         + ", mask " + command.ValidCardCommandMask + ", mana " + s.Players[player].QueryAttribute(AttributeType.Mana).Value
                         + ", queued decisions " + s.PlayerServiceClients[player]._decisionMessages.Count + ", last rejection " + DecisionRestoration.LastPlayRejection

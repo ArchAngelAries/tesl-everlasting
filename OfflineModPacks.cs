@@ -69,8 +69,9 @@ namespace OfflineEngine
                 string art = S(d, "art", null);
                 if (!string.IsNullOrEmpty(art))
                 {
-                    string png = Path.Combine(folder, art);
-                    if (File.Exists(png)) { p.Image = OfflineMods.ImagePrefix + modId + "/packs/" + p.Slug; OfflineMods.AddArt(p.Image, png); }
+                    string png = OfflineModPaths.Join(dir, folder, art, modId, "pack art", problems);
+                    if (png == null) { }
+                    else if (File.Exists(png)) { p.Image = OfflineMods.ImagePrefix + modId + "/packs/" + p.Slug; OfflineMods.AddArt(p.Image, png); }
                     else problems.Add(p.Key + ": pack art missing: " + art);
                 }
                 // Hand-picked cards with weights.

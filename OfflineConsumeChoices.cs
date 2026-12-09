@@ -31,7 +31,7 @@ namespace OfflineEngine
                 if (food.CurrentGameZoneType != GameZoneType.Purgatory) return;
                 var context = new ServerEffectUtilities.TriggerContext {
                     EffectOwner = source, TriggeredEffect = Reward, EffectIndex = -1,
-                    ActingLaneIndex = source.CurrentLaneIndex, ActingLaneIndexType = (int)source.CurrentLaneType,
+                    ActingLaneIndex = -1, ActingLaneIndexType = -1,
                     TriggerEvent = new ServerEffectUtilities.TriggerEvent(Reward.TriggerType, source, food, state.Players, value)
                 };
                 if (Reward.ClientTargetingType == PlayTargetingType.NoTarget)
@@ -54,7 +54,7 @@ namespace OfflineEngine
                 var source = arguments.CardArguments.SelfCard;
                 arguments.TriggerGameState.TriggerQueues.Active.Enqueue(new ServerEffectUtilities.TriggerContext {
                     EffectOwner = source, TriggeredEffect = Choice, EffectIndex = -1,
-                    ActingLaneIndex = source.CurrentLaneIndex, ActingLaneIndexType = (int)source.CurrentLaneType,
+                    ActingLaneIndex = -1, ActingLaneIndexType = -1,
                     TriggerEvent = new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Summon, source, arguments.TriggerGameState.Players)
                 });
             }
@@ -76,7 +76,7 @@ namespace OfflineEngine
                 if (consumed == null || consumed.CurrentGameZoneType != GameZoneType.Purgatory) return;
                 state.TriggerQueues.Active.Enqueue(new ServerEffectUtilities.TriggerContext {
                     EffectOwner = source, TriggeredEffect = Reward, EffectIndex = -1,
-                    ActingLaneIndex = source.CurrentLaneIndex, ActingLaneIndexType = (int)source.CurrentLaneType,
+                    ActingLaneIndex = -1, ActingLaneIndexType = -1,
                     TriggerEvent = new ServerEffectUtilities.TriggerEvent(Reward.TriggerType, source, consumed, state.Players)
                 });
             }

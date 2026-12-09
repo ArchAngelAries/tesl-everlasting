@@ -34,7 +34,7 @@ namespace OfflineEngine
             foreach (fsData e in fsJsonParser.Parse(File.ReadAllText(manifest)).AsDictionary["boards"].AsList)
             {
                 Dictionary<string, fsData> b = e.AsDictionary;
-                string slug = b["slug"].AsString, png = b.ContainsKey("image") && b["image"].IsString && b["image"].AsString.Length > 0 ? Path.Combine(dir, b["image"].AsString) : null;
+                string slug = b["slug"].AsString, png = b.ContainsKey("image") && b["image"].IsString && b["image"].AsString.Length > 0 ? OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, b["image"].AsString, modId, "board " + b["slug"].AsString + " image", problems) : null;
                 PlaymatType type;
                 try { type = (PlaymatType)Enum.Parse(typeof(PlaymatType), b.ContainsKey("base") ? b["base"].AsString : "Original", true); }
                 catch (ArgumentException) { problems.Add(modId + ": board " + slug + " has an unknown base"); continue; }

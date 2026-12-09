@@ -204,13 +204,18 @@ namespace OfflineEngine
             ServerCardCatalog catalog, PlayerConditionalArguments p, bool damageOnly, bool useWielder)
         {
             if (source == null || target == null || selectors == null || selectors.Count == 0) return false;
+            // ENG-43: an item effect that uses its wielder as the source is targeted from the wielder. When its own rule names "equipped
+            // with Self" (Sword of the Inferno: "not equipped with Self"), Self in its selectors is the item: with the wielder as Self that
+            // check matched no creature. Every other such item keeps the wielder as Self, as before.
+            ServerCard self = null;
             if (useWielder && source.HasSubtype(CardSubtype.Item))
             {
+                if (OfflineItemTriggers.NamesEquippedSelf(effects, selectors)) self = source;
                 source = catalog.FindServerCard(source.ItemTarget);
                 if (source == null) return false;
             }
             if (!target.CanBeExplicitlyTargetedByCard(source, effects, damageOnly)) return false;
-            CardConditionalArguments args = CardArgs(catalog, source, target, LaneIdentifier.GetInvalid());
+            CardConditionalArguments args = CardArgs(catalog, self ?? source, target, LaneIdentifier.GetInvalid());
             foreach (DecisionConditionalExpression selector in selectors)
             {
                 if (selector.DecisionType != SPTESL.DecisionType.Card) continue;

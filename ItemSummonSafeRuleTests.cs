@@ -7,8 +7,8 @@ using SPTESL;
 namespace OfflineEngine
 {
     // ENG-26, ENG-27: which card an item's Summon gets as Self (OfflineItemTriggers.AfterEquipPlay), for the 17 released items with an
-    // "equipped with Self" check. The 13 that need it get the item. Stendarr's Hammer, Sword of the Inferno and Stolen Pants keep the wielder,
-    // as before. Mentor's Ring keeps its own fix. Only the choice is recorded: the Summon's effects don't run here (ThroneAlignedTests and
+    // "equipped with Self" check. The 14 that need it get the item (Stolen Pants since ENG-60: its Last Gasp now acts as the item, so its
+    // Summon no longer has to keep the wielder). Stendarr's Hammer keeps the wielder, as before; Sword of the Inferno gets the item since ENG-43 (SwordOfTheInfernoTests). Mentor's Ring keeps its own fix. Only the choice is recorded: the Summon's effects don't run here (ThroneAlignedTests and
     // BoneBowTests play two of them for real).
     public static class ItemSummonSafeRuleTests
     {
@@ -24,8 +24,8 @@ namespace OfflineEngine
             new object[] { -1787424156, "Ring of Imaginary Might", true }, new object[] { -342045322, "Sixth House Amulet", true },
             new object[] { 1619453542, "Throne Aligned", true }, new object[] { -1007280623, "Treasure Map", true },
             new object[] { 1192359657, "Treasure Map", true },
-            new object[] { -1588632902, "Stendarr's Hammer", false }, new object[] { 1678386054, "Sword of the Inferno", false },
-            new object[] { 125253507, "Stolen Pants", false },
+            new object[] { -1588632902, "Stendarr's Hammer", false }, new object[] { 1678386054, "Sword of the Inferno", true },
+            new object[] { 125253507, "Stolen Pants", true },
             new object[] { -325303670, "Mentor's Ring", true }
         };
 

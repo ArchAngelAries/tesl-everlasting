@@ -213,7 +213,8 @@ namespace OfflineEngine
             // (a PNG in the mod folder), else art/set-icon.png, else the engine's default mod-set badge.
             string icon = meta.AsDictionary.ContainsKey("set_icon") && meta.AsDictionary["set_icon"].IsString ? meta.AsDictionary["set_icon"].AsString : null;
             string iconFile = Path.Combine(Path.Combine(dir, "art"), "set-icon.png");
-            if (!string.IsNullOrEmpty(icon)) { iconFile = Path.GetFullPath(Path.Combine(dir, icon)); if (!File.Exists(iconFile)) Problems.Add(id + ": set_icon " + icon + " not found; the default badge is used"); }
+            string named = string.IsNullOrEmpty(icon) ? null : OfflineModPaths.Join(dir, dir, icon, id, "set_icon", Problems);   // ENG-138: refused -> the default
+            if (named != null) { iconFile = named; if (!File.Exists(iconFile)) Problems.Add(id + ": set_icon " + icon + " not found; the default badge is used"); }
             if (File.Exists(iconFile)) { set.DisplayIcon = ImagePrefix + id + "/set-icon"; artFiles[set.DisplayIcon] = iconFile; }
             else set.DisplayIcon = DefaultSetIcon;
             if (meta.AsDictionary.ContainsKey("collection") && meta.AsDictionary["collection"].IsString
@@ -238,11 +239,17 @@ namespace OfflineEngine
                     if (string.IsNullOrEmpty(card.DescriptionKey.RawKey)) card.DescriptionKey = new LocalizedStringKey { RawKey = "mod." + id + "." + slug + ".text" };
                     texts[card.NameKey.RawKey] = card.Name;
                     texts[card.DescriptionKey.RawKey] = card.Description ?? "";
-                    string art = Path.Combine(Path.Combine(dir, "art"), slug + ".png");
+                    string art = OfflineModPaths.Join(dir, Path.Combine(dir, "art"), slug + ".png", id, "card " + slug + " art", Problems) ?? "";
                     if (string.IsNullOrEmpty(card.Image) || !card.Image.StartsWith(ImagePrefix, StringComparison.OrdinalIgnoreCase)) card.Image = ImagePrefix + id + "/" + slug;
-                    if (File.Exists(art)) artFiles[card.Image] = art;
+                    Dictionary<string, fsData> raw = pre != null ? pre.Raw : fsJsonParser.Parse(cardJson).AsDictionary;
+                    if (File.Exists(art))
+                    {
+                        artFiles[card.Image] = art;
+                        string premium = OfflinePremiumArt.Register(config, id, dir, card, art, raw);   // FRG-17: its premium look
+                        if (premium != null) Problems.Add(id + "/cards/" + Path.GetFileName(file) + ": " + premium);
+                    }
                     set.Cards.Add(card); existing.Add(cid); CardIds.Add(cid); cardMod[cid] = id;
-                    OfflineAudio.RegisterCard(id, dir, card, pre != null ? pre.Raw : fsJsonParser.Parse(cardJson).AsDictionary, config, Problems);
+                    OfflineAudio.RegisterCard(id, dir, card, raw, config, Problems);
                 }
                 catch (Exception e) { Problems.Add(id + "/cards/" + Path.GetFileName(file) + ": skipped (" + e.Message + ")"); }
             if (set.Cards.Count > 0 && config != null) config.CardCollection.Add(set);
@@ -269,7 +276,7 @@ namespace OfflineEngine
                         foreach (KeyValuePair<string, string> crop in new Dictionary<string, string> { { "tile", "Cropped" }, { "large", "Large" } })
                         {
                             if (!art.ContainsKey(crop.Key)) continue;
-                            string png = Path.Combine(Path.Combine(dir, "art"), art[crop.Key].AsString);
+                            string png = OfflineModPaths.Join(dir, Path.Combine(dir, "art"), art[crop.Key].AsString, id, "deck " + slug + " deck_art." + crop.Key, Problems) ?? "";
                             string asset = ImagePrefix + id + "/" + slug + "-deck-" + crop.Key;
                             if (File.Exists(png)) artFiles[asset] = png;
                             if (crop.Value == "Cropped") data.CroppedImagePath = asset; else data.LargeImagePath = asset;
@@ -371,7 +378,8 @@ namespace OfflineEngine
                 }
                 Dictionary<string, fsData> e = list[i].AsDictionary;
                 string slug = e["slug"].AsString, unique = "mod." + id + ".avatar." + slug;
-                string png = Path.Combine(dir, e["image"].AsString);
+                string png = OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, e["image"].AsString, id, "avatar " + slug + " image", Problems);
+                if (png == null) continue;
                 if (!File.Exists(png)) { Problems.Add(id + ": avatar " + slug + " has no image"); continue; }
                 AvatarData avatar = new AvatarData { ResourceId = new UniqueResourceId { Id = StableId(unique), UniqueName = unique } };
                 if (!ids.Add(avatar.ResourceId.Id)) { Problems.Add(id + ": avatar id collision " + unique); continue; }
@@ -395,7 +403,7 @@ namespace OfflineEngine
                 artFiles[avatar.Image] = png;
                 float w = ImageWidth(png);
                 spriteShape[avatar.Image] = new float[] { AvatarPpu * (w / AvatarWidth), 0.5f, 0.5f, 0, 0, 0, 0 };
-                string circle = e.ContainsKey("circle") ? Path.Combine(dir, e["circle"].AsString) : null;
+                string circle = e.ContainsKey("circle") ? OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, e["circle"].AsString, id, "avatar " + slug + " circle", Problems) : null;
                 avatar.CircularImage = ImagePrefix + id + "/avatar-" + slug + "-circle";
                 artFiles[avatar.CircularImage] = circle != null && File.Exists(circle) ? circle : png;
                 col.Avatars.Add(avatar); Avatars.Add(avatar);
@@ -426,8 +434,9 @@ namespace OfflineEngine
                 data.EmoteAudio = "";
                 if (line.ContainsKey("audio"))
                 {
-                    string wav = Path.Combine(dir, line["audio"].AsString);
-                    if (File.Exists(wav)) { data.EmoteAudio = OfflineEmotes.AudioPrefix + id + "/emote-" + slug + "-" + type; OfflineEmotes.RegisterAudio(data.EmoteAudio, wav); }
+                    string wav = OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, line["audio"].AsString, id, "avatar " + slug + " emote " + kv.Key + " audio", Problems);
+                    if (wav == null) { }
+                    else if (File.Exists(wav)) { data.EmoteAudio = OfflineEmotes.AudioPrefix + id + "/emote-" + slug + "-" + type; OfflineEmotes.RegisterAudio(data.EmoteAudio, wav); }
                     else Problems.Add(id + ": avatar " + slug + " emote audio missing: " + line["audio"].AsString);
                 }
                 package.EmoteData.RemoveAll(delegate(AvatarEmoteData x) { return x.EmoteType == type; });
@@ -452,8 +461,9 @@ namespace OfflineEngine
             texts[key] = text;
             if (x.ContainsKey("audio") && x["audio"].AsString.Length > 0)
             {
-                string wav = Path.Combine(dir, x["audio"].AsString);
-                if (File.Exists(wav)) { data.EmoteAudio = OfflineEmotes.AudioPrefix + id + "/extra-" + owner + "-" + slug; OfflineEmotes.RegisterAudio(data.EmoteAudio, wav); }
+                string wav = OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, x["audio"].AsString, id, "extra emote " + slug + " audio", Problems);
+                if (wav == null) { }
+                else if (File.Exists(wav)) { data.EmoteAudio = OfflineEmotes.AudioPrefix + id + "/extra-" + owner + "-" + slug; OfflineEmotes.RegisterAudio(data.EmoteAudio, wav); }
                 else Problems.Add(id + ": extra emote " + slug + " audio missing: " + x["audio"].AsString);
             }
             UserEmoteType? like = OfflineExtraEmotes.ParseLike(x.ContainsKey("like") ? x["like"].AsString : null);
@@ -529,7 +539,8 @@ namespace OfflineEngine
             {
                 Dictionary<string, fsData> c = e.AsDictionary;
                 string slug = c["slug"].AsString, key = "mod." + id + ".cardback." + slug;
-                string png = Path.Combine(dir, c["image"].AsString);
+                string png = OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, c["image"].AsString, id, "card back " + slug + " image", Problems);
+                if (png == null) continue;
                 if (!File.Exists(png)) { Problems.Add(id + ": card back " + slug + " has no image"); continue; }
                 int hash = MurmurHash3.Hash(key);
                 if (lookup.ContainsKey(hash)) { Problems.Add(id + ": card back key collision " + key); continue; }
@@ -543,7 +554,7 @@ namespace OfflineEngine
                 texts[data.UnlockTextKey.RawKey] = c.ContainsKey("unlock") ? c["unlock"].AsString : price > 0 ? "Buy it in the Store (Special Offers)." : "From the mod " + id + ".";
                 config.CardSharedGraphics.CardBackDataList.Add(data);
                 cardBackTextures[data.VisualAsset] = png;
-                string store = c.ContainsKey("store") ? Path.Combine(dir, c["store"].AsString) : null;
+                string store = c.ContainsKey("store") ? OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, c["store"].AsString, id, "card back " + slug + " store", Problems) : null;
                 if (store != null && File.Exists(store)) { artFiles[data.VisualAsset + "-store"] = store; cardBackStoreArt[key] = data.VisualAsset + "-store"; }
                 CardBackKeys.Add(key); cardBackPrices[key] = Math.Max(0, price); cardBackNames[key] = name; cardBackMod[key] = id;
             }
@@ -606,7 +617,8 @@ namespace OfflineEngine
             foreach (fsData e in fsJsonParser.Parse(File.ReadAllText(manifest)).AsDictionary["images"].AsList)
             {
                 Dictionary<string, fsData> r = e.AsDictionary;
-                string asset = r["asset"].AsString, png = Path.Combine(dir, r["file"].AsString);
+                string asset = r["asset"].AsString, png = OfflineModPaths.Join(OfflineModPaths.RootOf(dir), dir, r["file"].AsString, id, "replacement " + r["asset"].AsString + " file", Problems);
+                if (png == null) continue;
                 if (asset.StartsWith(ImagePrefix, StringComparison.OrdinalIgnoreCase)) { Problems.Add(id + ": replacement of mod asset " + asset + " ignored"); continue; }
                 if (!File.Exists(png)) { Problems.Add(id + ": replacement file missing for " + asset); continue; }
                 float width = Num(r["width"]), scale = 1f, ppu = 100f, px = 0.5f, py = 0.5f;
@@ -666,6 +678,7 @@ namespace OfflineEngine
                 __result = new ModCardBackOperation(path, file);
                 return false;
             }
+            if (OfflinePremiumArt.Serve(path, type, ref __result)) return false;   // FRG-17: a mod card's premium material
             if (path == DefaultSetIcon && type != null && typeof(Sprite).IsAssignableFrom(type))
             {
                 __result = new AssetBundleLoadAssetOperationSimulation(DefaultSetIconSprite());

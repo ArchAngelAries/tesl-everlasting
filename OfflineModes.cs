@@ -80,7 +80,7 @@ namespace OfflineEngine
             {
                 Mode m = Parse(e.AsDictionary, modId, null, problems);
                 string image = S(e.AsDictionary, "image", null);
-                if (!string.IsNullOrEmpty(image)) { string f = Path.GetFullPath(Path.Combine(dir, image)); if (File.Exists(f)) m.Image = f; else problems.Add(m.Key + ": image " + image + " not found"); }
+                if (!string.IsNullOrEmpty(image)) { string f = OfflineModPaths.Join(dir, dir, image, modId, m.Key + " image", problems); if (f == null) { } else if (File.Exists(f)) m.Image = f; else problems.Add(m.Key + ": image " + image + " not found"); }
                 Modes.RemoveAll(delegate(Mode x) { return x.Key == m.Key; });
                 Modes.Add(m);
             }

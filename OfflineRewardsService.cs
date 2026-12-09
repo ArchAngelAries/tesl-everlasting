@@ -149,7 +149,9 @@ namespace OfflineEngine
             services.Register("rewards/list", delegate {
                 Rewards.ListRewardsResponse response = new Rewards.ListRewardsResponse();
                 response.resultCode = ResultCode.Ok;
-                response.rewards = Listed(state.Snapshot());
+                OfflinePlayerStateData listed = state.Snapshot();
+                if (HasDeckPassToSplit(listed)) { state.Mutate(SplitDeckPasses); listed = state.Snapshot(); }   // ENG-64, saved by an earlier version
+                response.rewards = Listed(listed);
                 return JsonUtility.ToJson(response); });
             services.Register("rewards/acceptReward", delegate(string m, string p, string body) {
                 Rewards.AcceptRewardRequest request = JsonUtility.FromJson<Rewards.AcceptRewardRequest>(body);
@@ -173,7 +175,7 @@ namespace OfflineEngine
                 if (key.StartsWith(prefix, StringComparison.Ordinal)) return true;
             string[] entries;
             if (Bundles.TryGetValue(key, out entries)) return entries.Length > 0;
-            entries = EverlastingHost.Bundle(key);
+            entries = EverlastingHost.Bundle(key) ?? PartEntries(key);
             return key == "arena_pack" || (entries != null && entries.Length > 0);
         }
 
@@ -210,10 +212,82 @@ namespace OfflineEngine
                 return !StandardSource(r.source) || r.rewardPasses == null || r.rewardPasses.TrueForAll(ScrollOrHidden); });
         }
 
+        // ENG-64: the client opens one deck window per "deck" item of a claim result (RewardsWin.ShowNewDeckWin), and two
+        // in one result open on top of each other. A bundle with two or more decks (deck_random_skyrim) is granted as one
+        // pass per entry, "key#i" holding entry i, so each claim shows one deck.
+        internal const char PartMark = '#';
+
+        internal static List<string> PassKeys(string key)
+        {
+            List<string> keys = new List<string>();
+            string[] entries = BaseEntries(key);
+            int decks = 0;
+            if (entries != null) foreach (string e in entries) if (e != null && e.StartsWith("deck:", StringComparison.Ordinal)) decks++;
+            if (decks < 2) { keys.Add(key); return keys; }
+            for (int i = 0; i < entries.Length; i++) keys.Add(key + PartMark + i);
+            return keys;
+        }
+
+        private static string[] BaseEntries(string key)
+        {
+            string[] entries;
+            if (string.IsNullOrEmpty(key)) return null;
+            return Bundles.TryGetValue(key, out entries) ? entries : EverlastingHost.Bundle(key);
+        }
+
+        private static string[] PartEntries(string key)
+        {
+            int at = key == null ? -1 : key.LastIndexOf(PartMark), index;
+            if (at <= 0 || !int.TryParse(key.Substring(at + 1), out index)) return null;
+            string[] all = BaseEntries(key.Substring(0, at));
+            return all != null && index >= 0 && index < all.Length ? new string[] { all[index] } : null;
+        }
+
+        internal static bool HasDeckPassToSplit(OfflinePlayerStateData d)
+        {
+            return d.rewards.Exists(delegate(Rewards.RewardDescription r) { return r.rewardPasses != null && r.rewardPasses.Exists(delegate(Rewards.RewardPassDescription x) {
+                return !x.claimed && PassKeys(x.bundleKey).Count > 1; }); });
+        }
+
+        // Saved by an earlier version: an unclaimed two-deck pass becomes its parts (new pass indices after the last).
+        internal static void SplitDeckPasses(OfflinePlayerStateData d)
+        {
+            foreach (Rewards.RewardDescription r in d.rewards)
+            {
+                if (r.rewardPasses == null) continue;
+                List<Rewards.RewardPassDescription> added = new List<Rewards.RewardPassDescription>();
+                int next = 0;
+                foreach (Rewards.RewardPassDescription x in r.rewardPasses) next = Math.Max(next, x.rewardPassIndex + 1);
+                foreach (Rewards.RewardPassDescription x in r.rewardPasses)
+                {
+                    if (x.claimed) continue;
+                    List<string> parts = PassKeys(x.bundleKey);
+                    if (parts.Count < 2) continue;
+                    x.bundleKey = parts[0];
+                    for (int i = 1; i < parts.Count; i++)
+                        added.Add(new Rewards.RewardPassDescription { rewardPassIndex = next++, bundleKey = parts[i], bundleCount = x.bundleCount,
+                            rarity = x.rarity, rewardContainerType = x.rewardContainerType });
+                }
+                r.rewardPasses.AddRange(added);
+            }
+        }
+
         // What each claimed pass gave, for this run: a repeated claim (the client's list was out of date) gets the same
         // contents back. Before, it got no answer at all, so a story scroll opened empty and Continue never moved on.
         private static readonly Dictionary<string, Rewards.AcceptRewardResponse.AcceptRewardResult> claimed =
             new Dictionary<string, Rewards.AcceptRewardResponse.AcceptRewardResult>();
+
+        // ENG-54: the reward screen draws a card pack only when the result carries the pack's id (Rewards3dFactory.GetRewardPrefabPath
+        // looks packs up by bundleTypeHash, or by a single "bundle" item when that is set). A claim that gives one pack kind
+        // sends its id, spelled as the client's pack table (cardpack_Skyrim). An id the client does not know shows as before.
+        internal static void PackShown(Rewards.AcceptRewardResponse.AcceptRewardResult result)
+        {
+            if (result == null || result.bundleTypeHash != 0 || result.items == null || result.items.Count != 1
+                || result.gold != 0 || result.gems != 0 || result.tickets != 0 || result.xp != 0) return;   // a pack alone, nothing beside it
+            Rewards.AcceptRewardResponse.AcceptRewardResult.ItemType item = result.items[0];
+            if (item == null || item.type != "bundle") return;
+            result.bundleTypeHash = string.IsNullOrEmpty(item.description) ? item.typeId : MurmurHash3.Hash(OfflinePackService.CanonicalBundle(item.description));
+        }
 
         private static Rewards.AcceptRewardResponse.AcceptRewardResult Empty()
         {
@@ -254,6 +328,7 @@ namespace OfflineEngine
                     Debug.LogError("OFFLINE REWARDS: reward " + key + " (" + pass.bundleKey + ") could not be applied; skipped: " + e);
                     result = Empty();
                 }
+                PackShown(result);
                 claimed[key] = result;
                 results.Add(result);
             }
@@ -296,8 +371,9 @@ namespace OfflineEngine
                 foreach (string raw in bundle.Split(','))
                 {
                     string key = raw.Trim(); if (key.Length == 0) continue;
-                    reward.rewardPasses.Add(new Rewards.RewardPassDescription { rewardPassIndex = reward.rewardPasses.Count,
-                        bundleKey = key, bundleCount = 1, rarity = Rewards.RewardRarity.Common, rewardContainerType = Rewards.RewardContainer.None });
+                    foreach (string part in PassKeys(key))
+                        reward.rewardPasses.Add(new Rewards.RewardPassDescription { rewardPassIndex = reward.rewardPasses.Count,
+                            bundleKey = part, bundleCount = 1, rarity = Rewards.RewardRarity.Common, rewardContainerType = Rewards.RewardContainer.None });
                 }
                 if (reward.rewardPasses.Count > 0) { d.rewards.Add(reward); d.grantedChoices.Add(marker); return reward; }
             }
@@ -356,14 +432,17 @@ namespace OfflineEngine
             {
                 string key = raw.Trim();
                 if (key.Length == 0) continue;
-                Rewards.RewardPassDescription pass = new Rewards.RewardPassDescription();
-                pass.rewardPassIndex = reward.rewardPasses.Count;
-                pass.bundleKey = key; pass.bundleCount = 1;
-                pass.rarity = Rewards.RewardRarity.Common;
-                // A bundle with no known contents (e.g. onboarding_game_8_bundle_quests, which unlocked quests on the
-                // original server) gets no container: the client claims it silently instead of opening an empty scroll.
-                pass.rewardContainerType = Shows(key) ? container : Rewards.RewardContainer.None;
-                reward.rewardPasses.Add(pass);
+                foreach (string part in PassKeys(key))
+                {
+                    Rewards.RewardPassDescription pass = new Rewards.RewardPassDescription();
+                    pass.rewardPassIndex = reward.rewardPasses.Count;
+                    pass.bundleKey = part; pass.bundleCount = 1;
+                    pass.rarity = Rewards.RewardRarity.Common;
+                    // A bundle with no known contents (e.g. onboarding_game_8_bundle_quests, which unlocked quests on the
+                    // original server) gets no container: the client claims it silently instead of opening an empty scroll.
+                    pass.rewardContainerType = Shows(part) ? container : Rewards.RewardContainer.None;
+                    reward.rewardPasses.Add(pass);
+                }
             }
             if (reward.rewardPasses.Count == 0) return false;
             d.rewards.Add(reward);
@@ -432,7 +511,7 @@ namespace OfflineEngine
                 if (entries == null) { Debug.LogWarning("OFFLINE REWARDS: extension quest reward " + bundleKey + " was already claimed or is unknown"); return result; }
                 return ApplyEntries(d, entries, result);
             }
-            if (!Bundles.TryGetValue(bundleKey, out entries) && (entries = EverlastingHost.Bundle(bundleKey)) == null)
+            if (!Bundles.TryGetValue(bundleKey, out entries) && (entries = EverlastingHost.Bundle(bundleKey)) == null && (entries = PartEntries(bundleKey)) == null)
             {
                 Debug.LogWarning("OFFLINE REWARDS: no reconstructed contents for bundle " + pass.bundleKey);
                 return result;

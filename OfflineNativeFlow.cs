@@ -114,6 +114,7 @@ namespace OfflineEngine
             host.StartCoroutine(PublishQuestsWhenLocalized());
             host.StartCoroutine(OfflineMods.PredecodeCards(14f));   // mod cards decoded while the client boots (ApplyMods reuses them)
             OfflineNameEntry.Install(harmony, host, state);
+            OfflineTutorialSkipPopup.Install(harmony, state);   // ENG-23: skip the tutorial at a new profile's first start
             OfflineWindowList.Install(harmony); OfflineNoIdleKick.Install(harmony);
             OfflineCheatMenu.Install(host, state);
             OfflineMods.Install(harmony);
@@ -387,11 +388,14 @@ namespace OfflineEngine
         // Menu labels a seeded diagnostic presses, in order of preference (player-equivalent clicks).
         // Seeded menu scripts (--tesl-offline-native-menu=<name>): labels (later first) and object names.
         private static string[] MenuLabels = { "STORE", "CORE SET PACK", "OPEN", "OPEN PACKS", "DONE" };
+        private static bool TutorialSkipDiagnostic;   // ENG-23: -Menu tutorialskip
+        private static bool TutorialSkipCloseDiagnostic, TutorialChoiceLogged;   // ENG-23 part 3: -Menu tutorialskipclose
         private static string[] MenuButtonNames = { "Btn_Buy", "Item_Currency_Packs" };
         // Story reward diagnostics (ENG-1): --tesl-offline-story-jump=<chapterEventId>[:master] completes every story event
         // before that one (first choices taken) once the main menu shows, so the coin map plays it next; with
         // --tesl-offline-diagnostic-autowin the human wins each match at its first decision (the offline Win cheat).
         private static int StoryJumpEvent; private static bool StoryJumpMaster, AutoWinDiagnostic, NoStepFrames;
+        private static bool PremiumPairFrames;   // FRG-17: -Menu premium-match (each step frame gets a second one 1 s later)
         // a story's last battle: the diagnostic ends once it was won and its ending played (the next match would be a replay)
         private static string StopAfterWin;
         // reward-screen frames only (Reddit report: a story reward card drawn behind the map); capped to stay clear of the capture crash
@@ -559,6 +563,40 @@ namespace OfflineEngine
                     OneShotState = "MainMenu";
                     OneShot = delegate { nativeHost.StartCoroutine(OfflineCheatMenu.DiagnosticPremium(Path.Combine(exportDirectory, "native-premium-"),
                         delegate { MenuLabels = new string[] { "PLAY", "SOLO PLAY", "PRACTICE", "NOVICE" }; })); };
+                }
+                if (arg == "--tesl-offline-native-menu=premium-collection")
+                {   // FRG-17: collection search, a premium mod card's detail popup, then the same views showing other cards
+                    MenuLabels = new string[] { "COLLECTION" };
+                    MenuButtonNames = new string[0];
+                    OneShotState = "DeckEditorState";
+                    OneShot = delegate {
+                        nativeHost.StartCoroutine(OfflinePremiumDiagnostic.Perf(Path.Combine(exportDirectory, "native-premium-")));
+                        nativeHost.StartCoroutine(OfflinePremiumDiagnostic.Collection(Path.Combine(exportDirectory, "native-premium-"))); };
+                }
+                if (arg == "--tesl-offline-native-menu=premium-count-collection")
+                {   // FRG-17 count test: a collection page of count-test cards held for 40 s, frame time and memory sampled
+                    MenuLabels = new string[] { "COLLECTION" };
+                    MenuButtonNames = new string[0];
+                    OneShotState = "DeckEditorState";
+                    OneShot = delegate {
+                        nativeHost.StartCoroutine(OfflinePremiumDiagnostic.Perf(Path.Combine(exportDirectory, "native-premium-")));
+                        nativeHost.StartCoroutine(OfflinePremiumDiagnostic.CountCollection(Path.Combine(exportDirectory, "native-premium-"))); };
+                }
+                if (arg == "--tesl-offline-native-menu=premium-clip")
+                {   // FRG-17: 90 frames at a fixed 30 fps of the collection searched for the test card (a short clip to look at)
+                    MenuLabels = new string[] { "COLLECTION" };
+                    MenuButtonNames = new string[0];
+                    OneShotState = "DeckEditorState";
+                    OneShot = delegate { nativeHost.StartCoroutine(OfflinePremiumDiagnostic.Clip(Path.Combine(exportDirectory, "native-premium-"))); };
+                }
+                if (arg == "--tesl-offline-native-menu=premium-match")
+                {   // FRG-17: a practice match (the first saved deck); every step frame is followed by a second one 1 s later;
+                    // frame time and memory sampled from the main menu on
+                    MenuLabels = new string[] { "PLAY", "SOLO PLAY", "PRACTICE", "NOVICE" };
+                    MenuButtonNames = new string[0];
+                    PremiumPairFrames = true;
+                    OneShotState = "MainMenu";
+                    OneShot = delegate { nativeHost.StartCoroutine(OfflinePremiumDiagnostic.Perf(Path.Combine(exportDirectory, "native-premium-"))); };
                 }
                 if (arg == "--tesl-offline-native-menu=practice")
                 {
@@ -838,6 +876,20 @@ namespace OfflineEngine
                     MenuButtonNames = new string[0];
                     coinMaps = true;
                 }
+                if (arg == "--tesl-offline-native-menu=tutorialplay" || arg == "--tesl-offline-native-menu=tutorialskipclose")
+                {   // ENG-23 part 3: tutorialplay presses PLAY THE TUTORIAL, plays Ch1-Ch3 paced (no auto-win) and stays at the
+                    // main menu; tutorialskipclose presses Skip and closes the game on the avatar screen (nothing may be written)
+                    MenuLabels = new string[0];
+                    MenuButtonNames = new string[0];
+                    TutorialSkipDiagnostic = TutorialSkipCloseDiagnostic = arg.EndsWith("skipclose");
+                }
+                if (arg == "--tesl-offline-native-menu=tutorialskip")
+                {   // ENG-23: a brand-new profile presses SKIP TO THE MAIN MENU in the first-start choice, then the client's own
+                    // intro, avatar screen and name entry; the run stays at the main menu (the store step is left alone)
+                    MenuLabels = new string[0];
+                    MenuButtonNames = new string[0];
+                    TutorialSkipDiagnostic = true;
+                }
                 if (arg == "--tesl-offline-native-menu=tutorial")
                 {   // a new player's whole guided flow: the onboarding store and pack steps, then back into The Forgotten Hero
                     // (the onboarding enables only the button it points at, so the labels never compete)
@@ -909,6 +961,20 @@ namespace OfflineEngine
                 List<string> visible = OfflineStoryDiagnostic.VisibleTexts();
                 if (visible.Contains("Tap to open the Elder Scroll!")) AdvanceOnboarding();
                 string state = CurrentState();
+                if (OfflineTutorialSkipPopup.IsShowing && !TutorialChoiceLogged)
+                {   // ENG-23 part 3: the profile file as the first-start choice finds it
+                    TutorialChoiceLogged = true;
+                    Debug.Log("OFFLINE TUTORIAL SKIP DIAGNOSTIC: choice shown; profile file " + ProfileFileHash());
+                }
+                if (TutorialSkipCloseDiagnostic && OfflineTutorialSkipPopup.SkipPending && state.StartsWith("AvatarPickerState"))
+                {   // the player pressed Skip and closes the game on the avatar screen
+                    yield return new WaitForSeconds(2f); yield return new WaitForEndOfFrame();
+                    OfflineStoryDiagnostic.Capture(prefix + "avatar-close.png");
+                    Debug.Log("OFFLINE TUTORIAL SKIP DIAGNOSTIC: closing on the avatar screen after Skip; profile file " + ProfileFileHash()
+                        + "; skip backup " + (modState != null && File.Exists(modState.StoragePath + "." + OfflineTutorialSkip.BackupLabel + "-1") ? "present" : "absent"));
+                    File.WriteAllText(prefix + "texts.tsv", texts.ToString());
+                    System.Diagnostics.Process.GetCurrentProcess().Kill();
+                }
                 // countdown clocks (an event's "31:29:54") tick every second; a screen counts as settled without them
                 string signature = state + "|" + System.Text.RegularExpressions.Regex.Replace(string.Join("|", visible.ToArray()), @"\b\d+:\d\d(:\d\d)?\b", "#");
                 if (RewardFrames && rewardCaptures < 24)
@@ -950,6 +1016,13 @@ namespace OfflineEngine
                 File.WriteAllText(prefix + "texts.tsv", texts.ToString());
                 yield return new WaitForEndOfFrame();
                 if (!NoStepFrames) OfflineStoryDiagnostic.Capture(prefix + "step" + step.ToString("00") + ".png");
+                if (PremiumPairFrames && !NoStepFrames)
+                {
+                    OfflinePremiumDiagnostic.Views(prefix, "step" + step.ToString("00"));
+                    yield return new WaitForSeconds(1f);
+                    yield return new WaitForEndOfFrame();
+                    OfflineStoryDiagnostic.Capture(prefix + "step" + step.ToString("00") + "-1s.png");
+                }
             }
             while (OfflineDeckGauntlet.Running) yield return new WaitForSeconds(5f); // it ends its own process; these limits cut it off at 300 s
             File.WriteAllText(prefix + "texts.tsv", texts.ToString());
@@ -1521,6 +1594,14 @@ namespace OfflineEngine
         private static bool NameEntryDiagnostic;
         private static Action OneShot;
 
+        // ENG-23 part 3 diagnostics: SHA-256 of the throwaway diagnostic profile file (or "absent").
+        private static string ProfileFileHash()
+        {
+            if (modState == null || !File.Exists(modState.StoragePath)) return "absent";
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(modState.StoragePath))).Replace("-", "").ToLowerInvariant();
+        }
+
         private static void PressDialogButton(StringBuilder texts, int step)
         {
             if (OneShot != null && NameEntryDiagnostic && !OfflineNameEntry.IsShowing) return; // wait for the first-run popup
@@ -1765,6 +1846,9 @@ namespace OfflineEngine
                 bool play = label == "PLAY" && OfflineNativeMatch.ResultsRecorded < MaxStoryMatches && CurrentState().StartsWith("StoryState");
                 int rank = int.MaxValue;
                 if (play && button.name == "Btn_Play" && button.transform.parent != null && button.transform.parent.name == "Layout_Bottom_Buttons") rank = -1;
+                // ENG-23: the first-start choice: Skip only in the tutorialskip run, else Play (every other run plays the tutorial).
+                else if (label == OfflineTutorialSkipPopup.PlayLabel || label == OfflineTutorialSkipPopup.SkipLabel)
+                { if (label != (TutorialSkipDiagnostic ? OfflineTutorialSkipPopup.SkipLabel : OfflineTutorialSkipPopup.PlayLabel)) continue; rank = 0; }
                 else if (label == "OK" || label == "CONTINUE" || label == "KEEP HAND" || label == "SELECT" || play) rank = 0;
                 // A reward deck's window (RewardsWin ShowNewDeckWin) closes with its own button.
                 else if (label != null && (label.ToUpperInvariant() == "ADD TO COLLECTION" || label.ToUpperInvariant() == "CLAIM")) rank = 0;

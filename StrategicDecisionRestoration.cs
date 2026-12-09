@@ -15,6 +15,12 @@ namespace OfflineEngine
 
         public static Decision ChooseDecision(Simulation sim, CardCommandList commands)
         {
+            try { return Choose(sim, commands); }
+            finally { lowHealth = false; }
+        }
+
+        private static Decision Choose(Simulation sim, CardCommandList commands)
+        {
             if (sim == null || sim.CardCatalog == null || commands == null || sim._turnStateStack.Count == 0)
                 throw new InvalidOperationException("Strategic decision requires a native active command context.");
             TurnState turn = sim._turnStateStack.Peek();
@@ -23,6 +29,7 @@ namespace OfflineEngine
             if (cemeteryChoice != null && CommandRestoration.ValidateDecision(cemeteryChoice, commands, sim.CardCatalog, self)) return cemeteryChoice;
             PlayerState enemy = sim.Players.Find(delegate(PlayerState p) { return p.NetId != self.NetId; });
             if (enemy == null) throw new NotSupportedException("Strategy requires an ordinary two-player match.");
+            lowHealth = LowHealth(sim, self, enemy);
             List<Candidate> candidates = new List<Candidate>();
             ServerCard enemyAvatar = Avatar(sim, enemy);
             int readyFaceDamage = 0;
@@ -84,6 +91,7 @@ namespace OfflineEngine
                         if (!CommandRestoration.CanAttack(sim.CardCatalog, self, enemy, actor)
                             || !PlayCardHandler.AttackIsValid(sim, self, attack)) continue;
                         double score = ScoreAttack(actor, target, enemyAvatar) + AttackTriggerBonus(sim, actor, target, self, enemy);
+                        if (target != enemyAvatar && AttackKills(actor, target)) score += ThreatRemoved(target, self);
                         if (target == enemyAvatar && readyFaceDamage >= target.CurrentHealth && score > 0) score += 500000;
                         Add(candidates, sim, self, commands, attack, score);
                     }
@@ -117,7 +125,8 @@ namespace OfflineEngine
                 if ((!passAllowed || candidate.Score > 0) && (best == null || candidate.Score > best.Score
                     || (candidate.Score == best.Score && Compare(candidate.Decision, best.Decision) < 0))) best = candidate;
             if (best != null) return best.Decision;
-            if (passAllowed) return pass;
+            // AGT-10 change 3 (blind plays): last, only where the AI would pass with magicka unspent.
+            if (passAllowed) return BlindPlay(sim, candidates, self) ?? pass;
             // A required move that the scoring above leaves out (a Betray action, a secret target, an action with its own
             // choice window): make any legal one, because it can't pass (ENG-76).
             Decision required = RequiredPlay(sim, commands, self);
@@ -129,7 +138,9 @@ namespace OfflineEngine
             CardCommandState command, ServerCard actor, PlayerState self, PlayerState enemy)
         {
             Card card = GameManager.Instance.GetCard(actor.CardId);
-            if (OriginalItemRules.IsOriginalId(actor.CardId))
+            // AGT-10: every item takes the item path (a wielder each, EquipCardNetUid set; Mobilize to an empty lane), with the same
+            // scoring as the 14 stat-only originals. The generic path below never sets EquipCardNetUid, so other items got no candidate.
+            if (OriginalItemRules.IsOriginalId(actor.CardId) || actor.HasSubtype(CardSubtype.Item))
             {
                 GatherItemPlays(candidates, sim, turn, list, command, actor, self, enemy);
                 return;
@@ -192,15 +203,15 @@ namespace OfflineEngine
                                     }
                                 }
                                 catch (NotSupportedException) { continue; }
-                                double score = actor.HasSubtype(CardSubtype.Creature) ? CardValue(actor) + 8 + LaneTempo(sim, actor, self, enemy, lane) : 0;
-                                if (ability != null) score += ScoreEffects(sim, actor, target, self, enemy, ability.EffectGroup, Lane(self, enemy, laneTarget));
+                                double score = actor.HasSubtype(CardSubtype.Creature) ? CardValue(actor) + 8 + LaneTempo(sim, actor, self, enemy, lane) + GuardThreat(sim, actor, enemy, lane)
+                                    : card.Definition == "Support" ? SupportValue(actor) : 0;
+                                if (ability != null) score += ScorePlayed(sim, actor, target, self, enemy, ability.EffectGroup, Lane(self, enemy, laneTarget));
                                 if (card.TriggeredEffects != null)
                                     foreach (TriggeredEffect trigger in card.TriggeredEffects)
                                         if (trigger.TriggerType == EffectTriggerType.Summon && trigger.CustomUiType == CustomCardUiType.None)
-                                            score += ScoreEffects(sim, actor, target, self, enemy, trigger.EffectGroup);
+                                            score += ScorePlayed(sim, actor, target, self, enemy, trigger.EffectGroup);
                                 if (actor.HasSubtype(CardSubtype.Creature))
-                                    score += 0.5 * (TriggerValue(sim, actor, EffectTriggerType.Pilfer, self, enemy) + TriggerValue(sim, actor, EffectTriggerType.Slay, self, enemy)
-                                        + TriggerValue(sim, actor, EffectTriggerType.Veteran, self, enemy) + TriggerValue(sim, actor, EffectTriggerType.LastGaspTrigger, self, enemy));
+                                    score += 0.5 * LaterTriggers(sim, actor, self, enemy);
                                 if (discard != null) score -= CardValue(discard) + 15;
                                 score -= Math.Max(0, actor.QueryAttribute(AttributeType.ManaCost).Value) * 0.25;
                                 Add(candidates, sim, self, list, play, score);
@@ -324,7 +335,7 @@ namespace OfflineEngine
                     foreach (TriggeredEffect trigger in definition.TriggeredEffects)
                     {
                         if ((trigger.CustomUiType != CustomCardUiType.None && trigger.CustomUiType != CustomCardUiType.TargetCemetery && !ExaltOffer(trigger)) || trigger.SecretTarget) { custom = true; break; }
-                        if (trigger.TriggerType == EffectTriggerType.Summon) summonValue += ScoreEffects(sim, card, null, self, enemy, trigger.EffectGroup);
+                        if (trigger.TriggerType == EffectTriggerType.Summon) summonValue += ScorePlayed(sim, card, null, self, enemy, trigger.EffectGroup);
                     }
                 if (custom || summonValue < -1000000) continue;
                 GameZone board = sim.CardCatalog.FindGameZone(self.NetId, card.FindGameZoneName(GameZoneType.Board));
@@ -367,16 +378,15 @@ namespace OfflineEngine
                 foreach (BoardLaneTarget laneTarget in laneTargets)
                 {
                     double score = laneScore;
-                    if (ability != null) score += ScoreEffects(sim, card, target, self, enemy, ability.EffectGroup, Lane(self, enemy, laneTarget));
+                    if (ability != null) score += ScorePlayed(sim, card, target, self, enemy, ability.EffectGroup, Lane(self, enemy, laneTarget));
                     if (definition.TriggeredEffects != null)
                         foreach (TriggeredEffect trigger in definition.TriggeredEffects)
                             if (trigger.TriggerType == EffectTriggerType.Summon && trigger.CustomUiType == CustomCardUiType.None)
-                                score += ScoreEffects(sim, card, target, self, enemy, trigger.EffectGroup);
+                                score += ScorePlayed(sim, card, target, self, enemy, trigger.EffectGroup);
                     best = Math.Max(best, score);
                 }
             if (creature)
-                best += 0.5 * (TriggerValue(sim, card, EffectTriggerType.Pilfer, self, enemy) + TriggerValue(sim, card, EffectTriggerType.Slay, self, enemy)
-                    + TriggerValue(sim, card, EffectTriggerType.Veteran, self, enemy) + TriggerValue(sim, card, EffectTriggerType.LastGaspTrigger, self, enemy));
+                best += 0.5 * LaterTriggers(sim, card, self, enemy);
             return best - Math.Max(0, card.QueryAttribute(AttributeType.ManaCost).Value) * 0.25;
         }
 
@@ -443,6 +453,28 @@ namespace OfflineEngine
         private static double ScoreEffects(Simulation sim, ServerCard actor, ServerCard target, PlayerState self, PlayerState enemy, EffectGroup group)
         { return ScoreEffects(sim, actor, target, self, enemy, group, LaneIdentifier.GetInvalid()); }
 
+        // AGT-10 (scorer reading, A): the play ability and Summon of the card being played. Original graphs put "Self is on the board"
+        // (a ZoneRequirement) on these effects: the card is on the board while they resolve, but it is still in the hand while the AI
+        // scores the play, so the requirement failed and the whole effect scored 0 (Edict of Azura, Calm, Fireball, Arrow in the Knee
+        // and eight more were never cast). Only for this card's own play ability and Summon; every other card's triggers are unchanged.
+        [ThreadStatic] private static ServerCard played;
+        private static double ScorePlayed(Simulation sim, ServerCard actor, ServerCard target, PlayerState self, PlayerState enemy, EffectGroup group)
+        { return ScorePlayed(sim, actor, target, self, enemy, group, LaneIdentifier.GetInvalid()); }
+        private static double ScorePlayed(Simulation sim, ServerCard actor, ServerCard target, PlayerState self, PlayerState enemy, EffectGroup group, LaneIdentifier lane)
+        {
+            ServerCard outer = played;
+            played = actor;
+            try { return ScoreEffects(sim, actor, target, self, enemy, group, lane); }
+            finally { played = outer; }
+        }
+
+        private static bool OnBoardWhenPlayed(ICardRequirement requirement, ServerCard actor)
+        {
+            CardRequirements.ZoneRequirement zone = requirement as CardRequirements.ZoneRequirement;
+            return zone != null && actor != null && played == actor && zone.LhsCard == CardRole.Self
+                && zone.Conditional.Check == CardConditionals.Zone.Requirement.IsIn && GameZone.IsTypeInMask(GameZoneType.Board, zone.Conditional.ZoneTypeMask);
+        }
+
         private static double ScoreEffects(Simulation sim, ServerCard actor, ServerCard target, PlayerState self, PlayerState enemy, EffectGroup group, LaneIdentifier lane)
         {
             if (group == null) return 0;
@@ -452,6 +484,12 @@ namespace OfflineEngine
                 target == null ? null : sim.Players.Find(delegate(PlayerState p) { return p.NetId == target.OwnerNetId; }),
                 target == null ? null : sim.Players.Find(delegate(PlayerState p) { return p.NetId == target.OwnerNetId; }),
                 sim.Players.Find(delegate(PlayerState p) { return p.NetId != actor.OwnerNetId; }));
+            // AGT-10 C1 (head): Banish of a creature is scored as a destroy, but only when nothing in the same play brings a card back
+            // (A Night to Remember banishes, then ReturnToBoard: not a destroy).
+            bool returns = false;
+            foreach (Effect e in group.Effects)
+                foreach (CardEffectAction a in e.CardActions)
+                    if (a.Action is CardActions.ReturnToBoard || a.Action is CardActions.ReturnToHand) returns = true;
             foreach (Effect effect in group.Effects)
             {
                 if (effect.ExecuteValueRequirements.Count != 0 || effect.ExecuteLaneRequirements.Count != 0) continue;
@@ -459,7 +497,7 @@ namespace OfflineEngine
                 // board); any other card requirement still makes the effect unscored.
                 bool zonesMet = true;
                 foreach (ICardRequirement requirement in effect.ExecuteCardRequirements)
-                    if (!(requirement is CardRequirements.ZoneRequirement) || !requirement.IsRequirementMet(ca, pa, default(TriggerConditionalArguments))) { zonesMet = false; break; }
+                    if (!(requirement is CardRequirements.ZoneRequirement) || (!requirement.IsRequirementMet(ca, pa, default(TriggerConditionalArguments)) && !OnBoardWhenPlayed(requirement, actor))) { zonesMet = false; break; }
                 if (!zonesMet) continue;
                 // Evaluate native player requirements read-only (no history log); a failed requirement means no effect.
                 bool met = true;
@@ -471,6 +509,10 @@ namespace OfflineEngine
                 {
                     CardActions.Damage damage = action.Action as CardActions.Damage;
                     CardActions.Destroy destroy = action.Action as CardActions.Destroy;
+                    // Only the one creature the player chose (Soulburst, Cast Into Time); "banish all" (the story card Sheogorath's Wrath,
+                    // whose play can also end the game for its caster) stays unscored.
+                    bool banish = action.Action is CardActions.Banish && !returns && action.Selectors.Exists(delegate(ICardConditionalExpression x)
+                        { CardConditionals.CardRoleType role = x as CardConditionals.CardRoleType; return role != null && role.Role == CardRole.DecisionTarget; });
                     CardActions.Buff buff = action.Action as CardActions.Buff;
                     CardActions.Debuff debuff = action.Action as CardActions.Debuff;
                     CardActions.Freeze freeze = action.Action as CardActions.Freeze;
@@ -508,11 +550,12 @@ namespace OfflineEngine
                                 : FightScore(actor, recipient, self));
                         continue;
                     }
-                    if ((damage == null && destroy == null && stats == null && freeze == null)
-                        || (damage != null && damage.HealthLoss.ValueMethod != ActionValueMethod.Constant)) continue;
+                    int amount = damage == null ? 0 : VisibleAmount(damage.HealthLoss, ca, pa);
+                    if ((damage == null && destroy == null && !banish && stats == null && freeze == null) || amount < 0) continue;
                     bool simple = true;
+                    // SubtypeCount reads the subtypes of cards already gathered from the board (Flaming Breath, Fireball, Soulburst).
                     foreach (ICardConditionalExpression selector in action.Selectors)
-                        if (!(selector is CardConditionals.CardRoleType) && !(selector is CardConditionals.Subtype)
+                        if (!(selector is CardConditionals.CardRoleType) && !(selector is CardConditionals.Subtype) && !(selector is CardConditionals.SubtypeCount)
                             && !(selector is CardConditionals.Zone) && !(selector is CardConditionals.Relationship)
                             && !(selector is CardConditionals.InSameLane) && !(selector is CardConditionals.AttributeValue)
                             && !(selector is CardConditionals.Damaged) && !(selector is CardConditionals.InTargetedLane)) simple = false;
@@ -526,8 +569,8 @@ namespace OfflineEngine
                     List<ServerCard> recipients = CardConditionals.EvaluateSelectorsOnServerCardList(action.Selectors, visible, ca, pa, default(TriggerConditionalArguments));
                     double fraction = RandomShare(action, recipients.Count);
                     foreach (ServerCard recipient in recipients)
-                        score += fraction * (destroy != null ? DestroyScore(recipient, self) : damage != null ? DamageScore(actor, recipient, self, damage.HealthLoss.ConstantValue)
-                            : stats != null ? StatScore(recipient, self, stats) : ShackleScore(recipient, self, freeze));
+                        score += fraction * (destroy != null || banish ? DestroyScore(recipient, self) : damage != null ? DamageScore(actor, recipient, self, amount)
+                            : stats != null ? StatScore(sim, recipient, self, enemy, stats) : ShackleScore(recipient, self, freeze));
                 }
                 foreach (PlayerEffectAction action in effect.PlayerActions)
                 {
@@ -552,12 +595,24 @@ namespace OfflineEngine
             return score;
         }
 
+        // AGT-10 scorer reading C1: a damage amount is read when it is a count the player can see -- a constant, the played card's
+        // Empower count, or a value shown on the played card itself (Dragon's Fury's damage). Random and other amounts are not
+        // scored (-1).
+        private static int VisibleAmount(ActionValueData value, CardConditionalArguments ca, PlayerConditionalArguments pa)
+        {
+            if (value.ValueMethod == ActionValueMethod.Constant) return value.ConstantValue;
+            bool shown = value.ValueMethod == ActionValueMethod.TotalEmpowerCount
+                || ((value.ValueMethod == ActionValueMethod.ValueOfCardRareAttribute || value.ValueMethod == ActionValueMethod.ValueOfCardAttribute)
+                    && value.CardRole == CardRole.Self);
+            return shown ? Math.Max(0, ActionValueData.EvaluateValue(value, ca, pa, default(TriggerConditionalArguments), null)) : -1;
+        }
+
         private static double DamageScore(ServerCard actor, ServerCard target, PlayerState self, int raw)
         {
             int damage = PredictDamage(actor, target, raw);
             double score = target.HasSubtype(CardSubtype.Avatar) ? damage * 6 : damage * 2;
             if (DiesFrom(actor, target, damage)) score += target.HasSubtype(CardSubtype.Avatar) ?
-                (target.OwnerNetId == self.NetId ? 2000000 : 1000000) : CardValue(target) + 12;
+                (target.OwnerNetId == self.NetId ? 2000000 : 1000000) : CardValue(target) + 12 + ThreatRemoved(target, self);
             return target.OwnerNetId == self.NetId ? -score : score;
         }
 
@@ -597,16 +652,19 @@ namespace OfflineEngine
         }
         // Reconstructed ranking only. Match the surviving ServerCard.Kill rejection
         // predicates without executing destruction, advancing RNG or changing cards.
-        private static double DestroyScore(ServerCard target, PlayerState self)
+        private static double DestroyScore(ServerCard target, PlayerState self) { return DestroyScore(target, self, true); }
+        // AGT-10 change 5: a destroy that acts now removes the threat before the enemy's attack (ThreatRemoved at low health); a
+        // delayed one (Writ of Execution, at the start of the caster's next turn) does not, and scores without it.
+        private static double DestroyScore(ServerCard target, PlayerState self, bool now)
         {
             if (target == null || !target.HasSubtype(CardSubtype.Creature) || target.CurrentGameZoneType != GameZoneType.Board
                 || target.IsDying() || Has(target, AttributeType.Immortal) || Has(target, AttributeType.Indestructible)) return 0;
-            double score = CardValue(target) + 12;
+            double score = CardValue(target) + 12 + (now ? ThreatRemoved(target, self) : 0);
             return target.OwnerNetId == self.NetId ? -score : score;
         }
         // Reconstructed ranking only: constant Add stat enchantments and native Freeze
         // eligibility are read from visible board state without applying them.
-        private static double StatScore(ServerCard target, PlayerState self, SPTESL.Enchantment enchantment)
+        private static double StatScore(Simulation sim, ServerCard target, PlayerState self, PlayerState enemy, SPTESL.Enchantment enchantment)
         {
             if (target != null && target.HasSubtype(CardSubtype.Avatar) && target.CurrentGameZoneType == GameZoneType.Board)
             {
@@ -617,12 +675,28 @@ namespace OfflineEngine
                 return target.OwnerNetId == self.NetId ? ramp : -ramp;
             }
             if (target == null || !target.HasSubtype(CardSubtype.Creature) || target.CurrentGameZoneType != GameZoneType.Board || target.IsDying()) return 0;
+            // AGT-10 A: a stat change that ends this turn only matters through an attack this turn: on the AI's creature (War Cry,
+            // "+2/+0 this turn") if that creature can still attack; on an enemy creature (Calm, "-4/-0 this turn") if any creature of
+            // the AI's can. From the enchantment's own duration; no new weight.
+            if (enchantment.ExpiresAtEndOfTurn && (target.OwnerNetId == self.NetId ? !CommandRestoration.CanAttack(sim.CardCatalog, self, enemy, target)
+                : !sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, self.NetId, GameZoneName.CreatureBoard)
+                    .Exists(delegate(ServerCard c) { return CommandRestoration.CanAttack(sim.CardCatalog, self, enemy, c); }))) return 0;
+            // AGT-10 C2 (head): Writ of Execution marks a creature to be destroyed at the start of its caster's next turn. Scored as
+            // DestroyScore -- a delayed destroy scored as certain (the creature could still leave the board first); not a threat removed
+            // before the enemy's next attack (change 5).
+            foreach (EnchantmentAttributeModification m in enchantment.AttributeModifications)
+                if (m.ModificationType == EnchantmentAttributeModificationType.Set && m.AttributeName == AttributeType.MarkedForDeath && m.Value > 0)
+                    return DestroyScore(target, self, false);
             int attack = 0, health = 0, keywords = 0;
             foreach (EnchantmentAttributeModification m in enchantment.AttributeModifications)
             {
                 // A keyword set on (Loyal Housecarl's original "+2/+2 and Guard" is Add Attack, Add MaxHealth, Set Taunt 1).
                 if (m.ModificationType == EnchantmentAttributeModificationType.Set && m.Value > 0 && Keyword(m.AttributeName))
                 { if (!Has(target, m.AttributeName)) keywords++; continue; }
+                // AGT-10 scorer reading C2: "set power/health to N" (Lay Down Arms, Be At Peace, Trespasser's Bane, Power of the
+                // Almsivi) is read as the change from the target's visible power and current health, with the same weights as Add.
+                if (m.ModificationType == EnchantmentAttributeModificationType.Set && m.AttributeName == AttributeType.Attack) { attack += m.Value - Power(target); continue; }
+                if (m.ModificationType == EnchantmentAttributeModificationType.Set && m.AttributeName == AttributeType.MaxHealth) { health += m.Value - Math.Max(0, target.CurrentHealth); continue; }
                 if (m.ModificationType != EnchantmentAttributeModificationType.Add) return 0;
                 if (m.AttributeName == AttributeType.Attack) attack += m.Value;
                 else if (m.AttributeName == AttributeType.MaxHealth) health += m.Value;
@@ -639,14 +713,14 @@ namespace OfflineEngine
             Card card = GameManager.Instance.GetCard(action.CardId);
             if (card == null || card.ActionPlayInformation == null || card.ActionPlayInformation.Count == 0) return 0;
             PlayCardAbility ability = card.ActionPlayInformation[0];
-            if (ability.PlayTargetingType == PlayTargetingType.NoTarget) return ScoreEffects(sim, action, null, self, enemy, ability.EffectGroup);
+            if (ability.PlayTargetingType == PlayTargetingType.NoTarget) return ScorePlayed(sim, action, null, self, enemy, ability.EffectGroup);
             double best = 0;
             foreach (PlayerState player in sim.Players)
                 foreach (ServerCard target in sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, player.NetId, GameZoneName.CreatureBoard))
-                    best = Math.Max(best, ScoreEffects(sim, action, target, self, enemy, ability.EffectGroup));
+                    best = Math.Max(best, ScorePlayed(sim, action, target, self, enemy, ability.EffectGroup));
             if (ability.TargetSelectors.Exists(delegate(DecisionConditionalExpression d) { return d.DecisionType == SPTESL.DecisionType.Lane; }))
                 foreach (BoardLaneTarget lane in new BoardLaneTarget[] { BoardLaneTarget.MyLeftLane, BoardLaneTarget.MyRightLane, BoardLaneTarget.OtherLeftLane, BoardLaneTarget.OtherRightLane })
-                    best = Math.Max(best, ScoreEffects(sim, action, null, self, enemy, ability.EffectGroup, Lane(self, enemy, lane)));
+                    best = Math.Max(best, ScorePlayed(sim, action, null, self, enemy, ability.EffectGroup, Lane(self, enemy, lane)));
             return best;
         }
 
@@ -657,6 +731,20 @@ namespace OfflineEngine
             if (action.SelectorSort.NumToReturn.ValueMethod != ActionValueMethod.Constant) return 0;
             int n = action.SelectorSort.NumToReturn.ConstantValue;
             return n <= 0 ? 1 : Math.Min(n, matches) / (double)matches;
+        }
+
+        // A played creature's Pilfer, Slay, Veteran and Last Gasp act later (on an attack or a death), not before the enemy's next
+        // attack, so they are scored without the low-health bonus (change 5). Attacks made now still score Slay/Pilfer/Veteran with it.
+        private static double LaterTriggers(Simulation sim, ServerCard card, PlayerState self, PlayerState enemy)
+        {
+            bool was = lowHealth;
+            lowHealth = false;
+            try
+            {
+                return TriggerValue(sim, card, EffectTriggerType.Pilfer, self, enemy) + TriggerValue(sim, card, EffectTriggerType.Slay, self, enemy)
+                    + TriggerValue(sim, card, EffectTriggerType.Veteran, self, enemy) + TriggerValue(sim, card, EffectTriggerType.LastGaspTrigger, self, enemy);
+            }
+            finally { lowHealth = was; }
         }
 
         // Reconstructed valuation of the creature's own keyword triggers (no mutation, no hidden information).
@@ -697,6 +785,22 @@ namespace OfflineEngine
                 || Has(target, AttributeType.ImmuneToSilence)) return 0;
             double value = (Has(target, AttributeType.Ward) ? 4 : 0) + (Has(target, AttributeType.Deathtouch) ? 6 : 0) + (Has(target, AttributeType.Taunt) ? 3 : 0)
                 + (Has(target, AttributeType.Drain) ? 2 : 0) + (Has(target, AttributeType.Regenerate) ? 2 : 0) + (Has(target, AttributeType.Breakthrough) ? 2 : 0);
+            // ENG-120: Silence also removes the creature's own stat enchantments (not lane or board auras, which come back).
+            // A buff is worth removing from an enemy and a debuff worth keeping, scored the way StatScore scores a gain.
+            int attack = 0, health = 0;
+            foreach (EnchantmentInstance e in target.Enchantments)
+            {
+                if (e == null || e.Enchantment == null || target.AuraEnchantments.Contains(e)) continue;
+                int stacks = Math.Max(1, e.Stacks);
+                foreach (EnchantmentAttributeModification m in e.Enchantment.AttributeModifications)
+                    if (m.ModificationType == EnchantmentAttributeModificationType.Add)
+                    {
+                        if (m.AttributeName == AttributeType.Attack) attack += m.Value * stacks;
+                        else if (m.AttributeName == AttributeType.MaxHealth) health += m.Value * stacks;
+                    }
+            }
+            if (health > 0 && target.CurrentHealth - health <= 0 && !Has(target, AttributeType.Immortal)) value += CardValue(target) + 12;
+            else value += Math.Min(Power(target), attack) * 3 + health * 1.5;
             return target.OwnerNetId == self.NetId ? -value : value;
         }
         private static double HealScore(ServerCard target, PlayerState self, int amount)
@@ -726,14 +830,207 @@ namespace OfflineEngine
             foreach (ServerCard card in sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return c.CurrentLaneIndex == lane; }, enemy.NetId, GameZoneName.CreatureBoard)) theirs += Power(card);
             return Math.Max(-8, Math.Min(8, theirs - ours));
         }
+        // AGT-10 change 2: a support stays on the board and keeps working (an ongoing aura, triggers or an Activate), which the
+        // effect scorer cannot read, so every support scored -0.25 x cost and none was ever played (census: 0 of 55 collectible;
+        // 0 plays in 640 strategic matches). It now scores 2 + its uses (at most 3), plus its cost back, so a support is played
+        // when nothing better is on offer, and a creature (CardValue + 8 and up) is still played first. A full support row:
+        // replacing one costs CardValue + 15 (GatherPlays), more than any support is worth, so a support never replaces another.
+        private static double SupportValue(ServerCard card)
+        {
+            int uses = card.QueryAttribute(AttributeType.UnlimitedUses).Value > 0 ? 3 : Math.Min(3, Math.Max(0, card.QueryAttribute(AttributeType.TotalUsesAllowed).Value));
+            return 2 + uses + Math.Max(0, card.QueryAttribute(AttributeType.ManaCost).Value) * 0.25;
+        }
+
         private static double CardValue(ServerCard card) { return Power(card) * 3 + Math.Max(0, card.CurrentHealth) * 1.5 + (Has(card, AttributeType.Ward) ? 4 : 0) + (Has(card, AttributeType.Deathtouch) ? 6 : 0); }
         private static int Power(ServerCard card) { return Math.Max(0, card.QueryAttribute(AttributeType.Attack).Value); }
         private static bool Has(ServerCard card, AttributeType attribute) { return card.QueryAttribute(attribute).Value > 0; }
         private static bool Keyword(AttributeType a)
         {
             return a == AttributeType.Taunt || a == AttributeType.Ward || a == AttributeType.Charge || a == AttributeType.Breakthrough
-                || a == AttributeType.Drain || a == AttributeType.Regenerate;
+                || a == AttributeType.Drain || a == AttributeType.Regenerate
+                || a == AttributeType.Deathtouch;   // AGT-10 C2 (head): Lethal granted, at this list's weight of 2 (Assassin's Ritual)
         }
+        // AGT-10 change 3 (blind plays, head's conditions). An action whose every effect only adds to the AI's own side (summon or
+        // create for itself, draw, invade, heal its own) and that the scorer values at 0 or less is played when the AI would
+        // otherwise pass with it castable. Every effect type of the card must be on the list (bookkeeping types aside), each player
+        // effect must select the AI itself and each card effect a friendly card, and no part of the card may open a choice window.
+        // It is played only with room: the lane it names, or every friendly lane when it names none (a summon into a full lane
+        // fizzles natively). Never with a sacrifice (replace window), never at an enemy card, never at cost 0. Highest cost first.
+        private static readonly string[] BlindNeutral = { "PlayCustomFx", "IncrementQuestProgress", "ModifyRareAttribute", "ModifyMatchStat", "AddHanger",
+            "SetLogMessageSourceCard", "IncrementShoutLevel", "BuildCustomUiCards", "MoveToView", "AddTriggerToActiveQueue" };
+        // Left off: DrawAndPlayCard (Siege of Stros M'Kai) plays random cards from the deck, and ReturnToBoard puts a creature from the
+        // discard pile onto the board, where its own Summon runs; neither card is known when the AI decides.
+        private static readonly string[] BlindAllowed = { "CreateToken", "DrawCards", "Invade", "EquipNewItem", "CreateCardFromTemplate", "CustomSummonToBoard",
+            "PrepareChooseFromGraveyard", "CustomReturnToHand", "Heal" };
+        private static readonly Dictionary<int, List<string>> blindKinds = new Dictionary<int, List<string>>();
+
+        private static Decision BlindPlay(Simulation sim, List<Candidate> candidates, PlayerState self)
+        {
+            Candidate pick = null;
+            int pickCost = 0;
+            foreach (Candidate candidate in candidates)
+            {
+                Decision play = candidate.Decision;
+                if (play.Type != CcgRpc.DecisionType.Play || play.DiscardCardNetUids.Count != 0) continue;
+                ServerCard actor = Find(sim, play.ActorCardNetUid);
+                if (actor == null || actor.OwnerNetId != self.NetId || actor.CurrentGameZoneName != GameZoneName.Hand) continue;
+                // Only for what the scorer cannot read: a card whose every effect it reads (draws, heals) is left to its score, where
+                // a score at or below 0 means harm (Fresh Start with an empty deck). Nor when a part it reads scores below 0: an
+                // unread play scores exactly -0.25 x cost.
+                List<string> kinds = BlindKinds(GameManager.Instance.GetCard(actor.CardId));
+                if (kinds == null || !kinds.Exists(delegate(string k) { return k != "DrawCards" && k != "Heal"; })) continue;
+                ServerCard target = Find(sim, play.TargetCardNetUid);
+                if (target != null && target.OwnerNetId != self.NetId) continue;
+                int cost = actor.QueryAttribute(AttributeType.ManaCost).Value;
+                if (cost <= 0 || candidate.Score < -0.25 * cost - 1e-6 || !BlindRoom(sim, self, play)) continue;
+                if (pick == null || cost > pickCost || (cost == pickCost && Compare(play, pick.Decision) < 0)) { pick = candidate; pickCost = cost; }
+            }
+            return pick == null ? null : pick.Decision;
+        }
+
+        private static bool BlindRoom(Simulation sim, PlayerState self, Decision play)
+        {
+            GameZone board = sim.CardCatalog.FindGameZone(self.NetId, GameZoneName.CreatureBoard);
+            if (board == null) return false;
+            if (play.LaneTarget != BoardLaneTarget.None)
+            {
+                if (play.LaneTarget != BoardLaneTarget.MyLeftLane && play.LaneTarget != BoardLaneTarget.MyRightLane) return false;
+                int index = play.LaneTarget == BoardLaneTarget.MyLeftLane ? 0 : 1;
+                return index < board.LaneList.Count && !board.LaneList[index].IsLaneFull();
+            }
+            for (int lane = 0; lane < board.LaneList.Count; lane++) if (board.LaneList[lane].IsLaneFull()) return false;
+            return true;
+        }
+
+        internal static bool BlindPlayable(Card card) { return BlindKinds(card) != null; }
+
+        // The card's effect types other than bookkeeping, or null when the card is not on the blind-play list.
+        internal static List<string> BlindKinds(Card card)
+        {
+            if (card == null || card.Definition != "Action") return null;
+            lock (blindKinds)
+            {
+                List<string> kinds;
+                if (!blindKinds.TryGetValue(card.ResourceId.Id, out kinds)) blindKinds[card.ResourceId.Id] = kinds = ReadBlindKinds(card);
+                return kinds;
+            }
+        }
+
+        private static List<string> ReadBlindKinds(Card card)
+        {
+            List<string> kinds = new List<string>();
+            return OwnSideOnly(new object[] { card.ActionPlayInformation, card.TriggeredEffects, card.ActivatedAbility }, kinds, 0) && kinds.Count > 0 ? kinds : null;
+        }
+
+        private static bool OwnSideOnly(object[] roots, List<string> kinds, int depth)
+        {
+            if (depth > 3) return false;
+            List<object> actions = new List<object>();
+            bool choice = false;
+            Dictionary<object, bool> seen = new Dictionary<object, bool>(new SameObject());
+            foreach (object root in roots) WalkActions(root, actions, ref choice, seen, 0);
+            if (choice) return false;
+            foreach (object o in actions)
+            {
+                CardEffectAction cardAction = o as CardEffectAction;
+                PlayerEffectAction playerAction = o as PlayerEffectAction;
+                object action = cardAction != null ? (object)cardAction.Action : playerAction.Action;
+                if (action == null) continue;
+                string name = action.GetType().Name;
+                if (Array.IndexOf(BlindNeutral, name) >= 0) continue;
+                if (Array.IndexOf(BlindAllowed, name) < 0) return false;
+                bool own = playerAction != null
+                    ? playerAction.Selectors.Exists(delegate(IPlayerConditionalExpression x)
+                        { PlayerConditionals.PlayerRoleType r = x as PlayerConditionals.PlayerRoleType;
+                          return r != null && r.Role == PlayerRole.Self && r.Check == PlayerConditionals.PlayerRoleType.Requirement.Is; })
+                    : cardAction.Selectors.Exists(delegate(ICardConditionalExpression x)
+                        { CardConditionals.Relationship r = x as CardConditionals.Relationship;
+                          return r != null && r.Are == CardConditionals.Relationship.RelationshipType.Friends && r.OtherCard == CardRole.Self; });
+                if (!own) return false;
+                // A card made onto the board runs its own Summon at once (Chaurus Breeding Pit's Reapers hit the enemy; a random
+                // creature's Summon can open a target prompt). It must be a named card whose Summon passes this same check.
+                PlayerActions.CreateToken token = action as PlayerActions.CreateToken;
+                PlayerActions.CreateCardFromTemplate template = action as PlayerActions.CreateCardFromTemplate;
+                EditorCardReference made = token != null && token.CreateInZoneType == GameZoneType.Board ? token.CardReference
+                    : template != null && template.CreateInZoneType == GameZoneType.Board ? template.CardReference : null;
+                if (made != null)
+                {
+                    if (made.ReferenceStyle != EditorCardReferenceStyle.Specific) return false;
+                    Card madeCard = GameManager.Instance.GetCard(made.CardIdReference);
+                    if (madeCard == null) return false;
+                    List<object> summons = new List<object>();
+                    if (madeCard.TriggeredEffects != null)
+                        foreach (TriggeredEffect trigger in madeCard.TriggeredEffects) if (trigger.TriggerType == EffectTriggerType.Summon) summons.Add(trigger);
+                    if (summons.Count > 0 && !OwnSideOnly(summons.ToArray(), new List<string>(), depth + 1)) return false;
+                }
+                if (!kinds.Contains(name)) kinds.Add(name);
+            }
+            return true;
+        }
+
+        // Every effect action anywhere in the card's own rule data (nested triggers and hangers included); any choice window marks it.
+        private static void WalkActions(object o, List<object> actions, ref bool choice, Dictionary<object, bool> seen, int depth)
+        {
+            if (o == null || depth > 32 || o is string || o is Card || o is ServerCard) return;
+            Type type = o.GetType();
+            if (type.IsPrimitive || type.IsEnum) return;
+            if (!type.IsValueType) { if (seen.ContainsKey(o)) return; seen[o] = true; }
+            if (o is CardEffectAction || o is PlayerEffectAction) actions.Add(o);
+            System.Collections.IEnumerable list = o as System.Collections.IEnumerable;
+            if (list != null) { foreach (object item in list) WalkActions(item, actions, ref choice, seen, depth + 1); return; }
+            if (type.Assembly != typeof(Card).Assembly) return;
+            foreach (System.Reflection.FieldInfo field in type.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+            {
+                object value = field.GetValue(o);
+                if (value is CustomCardUiType) { if ((CustomCardUiType)value != CustomCardUiType.None) choice = true; continue; }
+                WalkActions(value, actions, ref choice, seen, depth + 1);
+            }
+        }
+
+        private sealed class SameObject : IEqualityComparer<object>
+        {
+            public new bool Equals(object a, object b) { return ReferenceEquals(a, b); }
+            public int GetHashCode(object o) { return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o); }
+        }
+
+        // AGT-10 change 5 (low health). The AI is one enemy turn from dying when the enemy's creatures together have at least its
+        // health in power. Then removing a threatening creature (by damage, destroy or an attack that kills it) is worth that
+        // creature's power at the avatar-damage weight of 6, and a Guard played into a lane is worth the largest enemy power in
+        // that lane at the same weight. At any other health nothing changes.
+        [ThreadStatic] private static bool lowHealth;
+
+        private static bool LowHealth(Simulation sim, PlayerState self, PlayerState enemy)
+        {
+            ServerCard avatar = Avatar(sim, self);
+            if (avatar == null) return false;
+            int power = 0;
+            foreach (ServerCard c in sim.CardCatalog.GatherCardsInZone(delegate(ServerCard x) { return true; }, enemy.NetId, GameZoneName.CreatureBoard)) power += Power(c);
+            return power > 0 && power >= avatar.CurrentHealth;
+        }
+
+        private static double ThreatRemoved(ServerCard target, PlayerState self)
+        {
+            return lowHealth && target != null && target.OwnerNetId != self.NetId && target.HasSubtype(CardSubtype.Creature) ? Power(target) * 6 : 0;
+        }
+
+        private static double GuardThreat(Simulation sim, ServerCard actor, PlayerState enemy, int lane)
+        {
+            if (!lowHealth || !Has(actor, AttributeType.Taunt)) return 0;
+            int most = 0;
+            foreach (ServerCard c in sim.CardCatalog.GatherCardsInZone(delegate(ServerCard x) { return x.CurrentLaneIndex == lane; }, enemy.NetId, GameZoneName.CreatureBoard))
+                most = Math.Max(most, Power(c));
+            return most * 6;
+        }
+
+        // As ScoreAttack: the defender dies unless it strikes first and kills the attacker.
+        private static bool AttackKills(ServerCard attacker, ServerCard defender)
+        {
+            int damage = PredictDamage(attacker, defender, Power(attacker));
+            bool defendingFirst = Has(defender, AttributeType.FirstStrike) && !Has(attacker, AttributeType.FirstStrike);
+            int counter = defender.CanCardCounterAttack() ? PredictDamage(defender, attacker, Power(defender)) : 0;
+            return DiesFrom(attacker, defender, damage) && !(defendingFirst && DiesFrom(defender, attacker, counter));
+        }
+
         private static ServerCard Find(Simulation sim, int uid) { return uid == 0 ? null : sim.CardCatalog.FindDynamicCard(new CardNetUid(uid)); }
         private static ServerCard Avatar(Simulation sim, PlayerState player) { return sim.CardCatalog.FindCardInDynamicZone(delegate(ServerCard card) { return card.HasSubtype(CardSubtype.Avatar); }, player.NetId, GameZoneName.AvatarBoard); }
         private static bool Visible(ServerCard card, PlayerState self) { return card != null && (card.CurrentGameZoneType == GameZoneType.Board ||

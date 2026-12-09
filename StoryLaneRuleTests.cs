@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using CcgRpc;
 using SPTESL;
@@ -10,6 +11,8 @@ namespace OfflineEngine
     public static class StoryLaneRuleTests
     {
         private const int Mudcrab = 620729069;
+        private const int ForswornGuide = -1027754555; // a Reachman, not an Animal
+        private static readonly System.Reflection.FieldInfo HistoryMessages = HarmonyLib.AccessTools.Field(typeof(HistoryLog), "_messageLog");
         private const int FinalBattlePart1 = 1500916628; // IOM_Act3_Ep6_FinalBattle_Part1
         private const int SheogorathsWrath = 869229223;
         private const int GarnagScenario = -1380282446; // DBH_Act3_Ep6_Garnag
@@ -98,6 +101,25 @@ namespace OfflineEngine
                 if (swapped != null) foreach (PresetDeck pd in swapped.Decks)
                     Require(pd.Cards == null || pd.Cards.Count == 0, "The rebuilt deck list stayed in the installed configuration after the battle.");
             });
+            // Zoo turns a non-Animal creature into a random Animal; the client plays its own Zoo effect only when the
+            // ActionTransformCard history item names it (ENG-132).
+            Lane(config, test, "story-lane-zoo-transform-names-the-zoo-effect", CardLaneType.Zoo, delegate(EngineTests.Fixture f) {
+                Require(StoryLaneRules.ZooFx != -1, "The installed data has no single ZooLane effect definition.");
+                IList log = (IList)HistoryMessages.GetValue(f.State.Log);
+                int start = log.Count;
+                ServerCard card = f.CreateId(ForswornGuide, GameZoneName.CreatureBoard, 0, f.One);
+                Require(!card.HasSubtype(CardSubtype.Animal), "The test creature is already an Animal.");
+                ServerEffectUtilities.TriggerEffectEvent(f.State, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardEntersBoard, card, f.Players));
+                f.DrainTriggers();
+                log = (IList)HistoryMessages.GetValue(f.State.Log);
+                List<int> hashes = new List<int>();
+                for (int i = start; i < log.Count; i++)
+                {
+                    HistoryItem item = (HistoryItem)log[i];
+                    if (item.Type == HistoryType.ActionTransformCard) hashes.Add(item.AssetHash);
+                }
+                Require(hashes.Count == 1, "Zoo wrote " + hashes.Count + " transform item(s).");
+                Require(hashes[0] == StoryLaneRules.ZooFx, "The transform item carries asset " + hashes[0] + ", not the Zoo effect " + StoryLaneRules.ZooFx + " (" + GameManager.Instance.Config.CardFxDefinitionLookups[StoryLaneRules.ZooFx] + ")."); });
             Lane(config, test, "story-lane-torment-damages-summoned-creature", CardLaneType.Torment, delegate(EngineTests.Fixture f) {
                 ServerCard crab = Enter(f, f.One, 0);
                 Require(crab.CurrentHealth == crab.QueryAttribute(AttributeType.MaxHealth).Value - 1, "Torment did not deal 1 damage."); });

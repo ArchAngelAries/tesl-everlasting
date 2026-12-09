@@ -16,6 +16,8 @@ namespace OfflineEngine
     public static class StoryLaneRules
     {
         public static int WindyMoves, PlunderEquips, LaneEffects;
+        // The client's own Zoo lane effect (its lookup name contains "ZooLane"); -1 when the installed data has none.
+        public static int ZooFx = -1;
         public static readonly CardLaneType[] Supported = {
             CardLaneType.Plunder, CardLaneType.Windy, CardLaneType.Altar_Of_Silence, CardLaneType.Armor, CardLaneType.Armory,
             CardLaneType.Barracks, CardLaneType.Campfire, CardLaneType.Conveyor, CardLaneType.Docks, CardLaneType.Eclipse,
@@ -56,12 +58,14 @@ namespace OfflineEngine
             public List<ServerCard> Creatures(PlayerState player, int lane)
             { return Gs.CardCatalog.GatherCardsInZone(delegate(ServerCard x) { return x.CurrentLaneIndex == lane && !x.IsDying(); }, player.NetId, GameZoneName.CreatureBoard); }
             public ServerCard Random(List<ServerCard> cards) { return cards.Count == 0 ? null : cards[Gs.RandomGenerator.GenerateInRange(0, cards.Count - 1)]; }
-            public void Run(ICardAction action, params ServerCard[] targets)
+            public void Run(ICardAction action, params ServerCard[] targets) { RunWithFx(action, Args.AssetHash, targets); }
+            // Same as Run, naming the effect the client plays (the action's history item carries the asset hash).
+            public void RunWithFx(ICardAction action, int assetHash, params ServerCard[] targets)
             {
                 List<ServerCard> list = new List<ServerCard>();
                 foreach (ServerCard t in targets) if (t != null) list.Add(t);
                 if (list.Count == 0) return;
-                action.Execute(new CardActionArguments(Gs, list, Args.CardArguments, Args.PlayerArguments, Args.TriggerArguments, Args.AssetHash, Args.UsingDefaultFx));
+                action.Execute(new CardActionArguments(Gs, list, Args.CardArguments, Args.PlayerArguments, Args.TriggerArguments, assetHash, Args.UsingDefaultFx));
                 LaneEffects++;
             }
             public void Buff(ServerCard card, int attack, int health)
@@ -153,7 +157,7 @@ namespace OfflineEngine
             // "After a creature other than Rotting Draugr is destroyed, summon a 1/1 Rotting Draugr."
             // Read as: a creature dying in this lane; the Draugr joins its owner's side of this lane.
             Set(lanes, CardLaneType.Graveyard, Item(EffectTriggerType.WhenCardDies, false, delegate(Lane c) {
-                if (c.Inciter == null || draugr == null || c.Inciter.CardId == draugr.ResourceId.Id || c.Inciter.CurrentLaneIndex != c.Index || !c.Inciter.HasSubtype(CardSubtype.Creature)) return;
+                if (c.Inciter == null || draugr == null || c.Inciter.CardId == draugr.ResourceId.Id || c.Inciter.BoardLaneIndex != c.Index || !c.Inciter.HasSubtype(CardSubtype.Creature)) return;
                 c.Summon(draugr, c.Owner(c.Inciter), c.Index); }));
             // "Creatures in this lane have Pilfer: Gain 1 magicka." (Pilfer = damaging the opponent)
             Set(lanes, CardLaneType.Heist, Item(EffectTriggerType.WhenCardDealsDamage, false, delegate(Lane c) {
@@ -210,7 +214,7 @@ namespace OfflineEngine
             Set(lanes, CardLaneType.Order, Both(order));
             // "When a non-Reanimated creature in this lane dies for the first time, return it to play as a 1/1."
             Set(lanes, CardLaneType.Reanimation, Item(EffectTriggerType.WhenCardDies, false, delegate(Lane c) {
-                if (c.Inciter == null || c.Inciter.CurrentLaneIndex != c.Index || !c.Inciter.HasSubtype(CardSubtype.Creature) || reanimated.Contains(c.Inciter.InstanceId)) return;
+                if (c.Inciter == null || c.Inciter.BoardLaneIndex != c.Index || !c.Inciter.HasSubtype(CardSubtype.Creature) || reanimated.Contains(c.Inciter.InstanceId)) return;
                 ServerCard made = c.Summon(GameManager.Instance.GetCard(c.Inciter.CardId), c.Owner(c.Inciter), c.Index);
                 if (made == null) return;
                 reanimated.Add(made.InstanceId);
@@ -292,9 +296,10 @@ namespace OfflineEngine
                 c.Summon(GameManager.Instance.GetCard(c.Inciter.CardId), c.Owner(c.Inciter), 1 - c.Index); }));
             Set(lanes, CardLaneType.Zoo, EnterHere(delegate(Lane c) {
                 if (!c.Here(c.Inciter) || animals.Length == 0 || c.Inciter.HasSubtype(CardSubtype.Animal)) return;
-                c.Run(new CardActions.TransformCard { CardReference = new EditorCardReference(animals[c.Gs.RandomGenerator.GenerateInRange(0, animals.Length - 1)]) }, c.Inciter); }));
+                c.RunWithFx(new CardActions.TransformCard { CardReference = new EditorCardReference(animals[c.Gs.RandomGenerator.GenerateInRange(0, animals.Length - 1)]) },
+                    ZooFx == -1 ? c.Args.AssetHash : ZooFx, c.Inciter); }));
             Set(lanes, CardLaneType.Inner_Fire, Item(EffectTriggerType.WhenCardDies, false, delegate(Lane c) {
-                if (c.Inciter == null || c.Inciter.CurrentLaneIndex != c.Index || !c.Inciter.HasSubtype(CardSubtype.Creature)) return;
+                if (c.Inciter == null || c.Inciter.BoardLaneIndex != c.Index || !c.Inciter.HasSubtype(CardSubtype.Creature)) return;
                 List<int> pool;
                 if (!actionPool.TryGetValue(Math.Min(12, c.Inciter.QueryAttribute(AttributeType.ManaCost).Value), out pool) || pool.Count == 0) return;
                 PlayerState owner = c.Owner(c.Inciter);
@@ -361,7 +366,24 @@ namespace OfflineEngine
                     }
                 }
             items = itemList.ToArray(); animals = animalList.ToArray();
+            ZooFx = FxNamed(config, "ZooLane");
             reanimated.Clear();
+        }
+
+        // The lookup hash of the one effect definition whose name contains the fragment, or -1.
+        private static int FxNamed(GameConfiguration config, string fragment)
+        {
+            if (config.CardFxDefinitionLookups == null || config.CardFxDefinitions == null) return -1;
+            int found = -1;
+            foreach (KeyValuePair<int, string> e in config.CardFxDefinitionLookups)
+            {
+                if (e.Value == null || e.Value.IndexOf(fragment, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                string name = e.Value;
+                if (config.CardFxDefinitions.Find(delegate(CardFxDefinition d) { return d != null && d.Name == name; }) == null) continue;
+                if (found != -1) return -1;
+                found = e.Key;
+            }
+            return found;
         }
 
         private static void Set(LaneTrigger[] lanes, CardLaneType type, LaneTrigger trigger) { lanes[(int)type] = trigger; }

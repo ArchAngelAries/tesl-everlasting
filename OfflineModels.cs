@@ -83,7 +83,24 @@ namespace OfflineEngine
             return m;
         }
 
-        public static GameObject Load(string file, Texture2D overrideColor)
+        public static GameObject Load(string file, Texture2D overrideColor) { return Load(file, overrideColor, Path.GetDirectoryName(file)); }
+
+        // ENG-138: files a model names (mtllib, map_*, glTF buffer uris) must lie inside root (the mod folder); else the model is refused.
+        private static string modelRoot;
+        private static string Ref(string dir, string rel, string what)
+        {
+            string full = OfflineModPaths.Join(modelRoot ?? dir, dir, rel);
+            if (full == null) throw new InvalidOperationException(OfflineModPaths.Refusal(what, rel));
+            return full;
+        }
+
+        public static GameObject Load(string file, Texture2D overrideColor, string root)
+        {
+            string old = modelRoot; modelRoot = root;
+            try { return LoadAny(file, overrideColor); } finally { modelRoot = old; }
+        }
+
+        private static GameObject LoadAny(string file, Texture2D overrideColor)
         {
             string ext = Path.GetExtension(file).ToLowerInvariant();
             GameObject go = ext == ".obj" ? LoadObj(file, overrideColor) : ext == ".glb" || ext == ".gltf" ? LoadGltf(file, overrideColor) : null;
@@ -110,7 +127,7 @@ namespace OfflineEngine
                 string k = p[0].ToLowerInvariant();
                 if (k == "newmtl") { cur = new ObjMaterial { Name = line.Substring(6).Trim() }; mats[cur.Name] = cur; continue; }
                 if (cur == null) continue;
-                string rest = p.Length > 1 ? Path.Combine(dir, p[p.Length - 1]) : null;
+                string rest = p.Length > 1 && (k == "map_kd" || k == "map_bump" || k == "bump" || k == "norm" || k == "map_ke") ? Ref(dir, p[p.Length - 1], "material " + k) : null;
                 if (k == "kd" && p.Length >= 4) cur.Kd = new Color(P(p[1]), P(p[2]), P(p[3]), 1f);
                 else if (k == "ke" && p.Length >= 4) cur.Ke = new Color(P(p[1]), P(p[2]), P(p[3]), 1f);
                 else if (k == "d" && p.Length >= 2) cur.D = P(p[1]);
@@ -140,7 +157,7 @@ namespace OfflineEngine
                     case "v": v.Add(new Vector3(-P(p[1]), P(p[2]), P(p[3]))); break;
                     case "vt": vt.Add(new Vector2(P(p[1]), p.Length > 2 ? P(p[2]) : 0f)); break;
                     case "vn": vn.Add(new Vector3(-P(p[1]), P(p[2]), P(p[3]))); break;
-                    case "mtllib": foreach (KeyValuePair<string, ObjMaterial> kv in ReadMtl(Path.Combine(dir, line.Substring(7).Trim()))) mtl[kv.Key] = kv.Value; break;
+                    case "mtllib": foreach (KeyValuePair<string, ObjMaterial> kv in ReadMtl(Ref(dir, line.Substring(7).Trim(), "mtllib"))) mtl[kv.Key] = kv.Value; break;
                     case "usemtl":
                         {
                             string name = line.Substring(6).Trim();
@@ -267,7 +284,7 @@ namespace OfflineEngine
         private static byte[] Uri(Gltf g, string uri)
         {
             if (uri.StartsWith("data:", StringComparison.Ordinal)) return Convert.FromBase64String(uri.Substring(uri.IndexOf(',') + 1));
-            return File.ReadAllBytes(Path.Combine(g.Dir, System.Uri.UnescapeDataString(uri)));
+            return File.ReadAllBytes(Ref(g.Dir, System.Uri.UnescapeDataString(uri), "glTF uri"));
         }
 
         private static void Node(Gltf g, int index, Transform parent)

@@ -61,6 +61,9 @@ namespace OfflineEngine
         public List<long> announcedRewards = new List<long>();
         // The player has seen the in-game name entry (OfflineNameEntry) at least once.
         public bool nameChosen;
+        // ENG-23: the UTC date the player skipped the tutorial (OfflineTutorialSkip); empty for everyone else. Only answers
+        // "did this player skip?"; an older engine ignores it and treats the profile as one that finished the tutorial.
+        public string tutorialSkipped = "";
         // First Grand Champion arena rank (either arena) has granted the premium Adoring Fan.
         public bool adoringFanGranted;
         // Offline option: story acts are bought with gold in the store instead of owned for free (OfflineGoldStore).

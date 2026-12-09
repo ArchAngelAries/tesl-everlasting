@@ -55,6 +55,7 @@ namespace OfflineEngine
                 OriginalVeteranRandomTests.Run(config, Test);
                 DeckSameIdTests.Run(Test);
                 OriginalBoardActivateTests.Run(config, Test);
+                SupportUsesTests.Run(config, Test, output);   // ENG-79: a support's uses-left number
                 OriginalAuraTests.Run(config, Test);
                 OriginalRandomBetrayTests.Run(config, Test, output);
                 OriginalSpecTests.Run(config, Test, output);
@@ -83,13 +84,44 @@ namespace OfflineEngine
                 ForcedPlayTests.Run(config, output, Test);
                 ProphecyFullLaneTests.Run(config, output, Test);
                 SacrificeValueTests.Run(config, output, Test);
+                DeathLaneRuleTests.Run(config, output, Test);   // ENG-42
+                DeathLaneCombatTests.Run(config, Test);   // ENG-42
                 ItemSummonSelfTests.Run(config, output, Test);
                 RuneTriggerCardTests.Run(config, Test);   // ENG-123
+                WhenCardSlaysTests.Run(config, Test);   // ENG-72
+                ItemLastGaspTests.Run(config, Test);   // ENG-60
+                CatspawLastGaspTests.Run(config, Test);   // ENG-74
+                SelfMovingActionTests.Run(config, Test);   // ENG-124
                 AssembleTests.Run(config, Test);
                 SlainCopyTests.Run(config, Test);   // ENG-83
                 SlayDeathTests.Run(config, Test);   // ENG-28: Mulaamnir chains (ai), Initiate of Hircine, Jiub
                 RuneBreakTests.Run(config, Test);   // ENG-81
+                SilenceScoreTests.Run(config, Test);   // ENG-120
                 ItemSummonSafeRuleTests.Run(config, Test);
+                SwordOfTheInfernoTests.Run(config, output, Test);   // ENG-43: Sword of the Inferno's Summon
+                ItemShapeTests.Run(config, Test);   // ENG-43: flagged item Summons, rules copied into the test
+                SupportValueTests.Run(config, Test);
+                SelfOnBoardScoringTests.Run(config, Test);   // AGT-10 scorer reading A
+                ThisTurnBuffScoringTests.Run(config, Test);   // AGT-10 A: this-turn stat changes
+                StatSetScoringTests.Run(config, Test);   // AGT-10 scorer reading C2
+                GrantedKeywordScoringTests.Run(config, Test);   // AGT-10 scorer reading C2 (Lethal, Writ)
+                VisibleCountScoringTests.Run(config, Test);   // AGT-10 scorer reading C1
+                BlindPlayTests.Run(config, Test);   // AGT-10 change 3: blind plays
+                LowHealthTests.Run(config, Test);   // AGT-10 change 5: low health
+                DamageActionTests.Run(config, Test);   // ENG-126
+                HandAuraTests.Run(config, Test);   // ENG-134
+                ActionLaneFxTests.Run(config, Test);   // ENG-130
+                AuraRefreshEventTests.Run(config, Test);   // ENG-106 family (ENG-127)
+                DiscardEventTests.Run(config, Test);   // ENG-139 (ENG-106 family): discards outside an event
+                SentWaitingTests.Run(config, Test);   // ENG-140: what the discards leave is sent with the same list
+                ViewDiscardTests.Run(config, Test);   // ENG-142: a card discarded from the View zone leaves the screen
+                CheatPickerTests.Run(Test);   // ENG-143: the F10 pickers step over the copies of one card
+                ShackleTests.Run(config, Test);   // ENG-129
+                ItemCandidateTests.Run(config, Test);   // AGT-10
+                SingletonDeckTests.Run(config, Test);   // ENG-82
+                ForcedSummonTargetTests.Run(config, Test);   // ENG-137
+                PackRewardTests.Run(config, Test);   // ENG-54 (ENG-133)
+                DeckRewardTests.Run(config, Test, output);   // ENG-64
                 QuestGoalTests.Run(config, Test);
                 OfflineCheatTests.Run(config, Test, output);
                 TransformSweepTests.Run(config, Test, output);
@@ -110,6 +142,7 @@ namespace OfflineEngine
                 ArenaBossTests.Run(config, Test);
                 ArenaLadderTests.Run(Test);   // ENG-116: every Solo Arena opponent open, boss last
                 ArenaAvatarTests.Run(config, Test);   // ENG-121: an arena coin's opponent is the match's opponent
+                ArenaDeckListTests.Run(config, output, Test);   // AGT-12: arena opponents' card lists
                 DeckCheatTests.Run(config, Test);   // ENG-30: F10 take a chosen card from your deck
                 StoryBranchEvidence.Run(config, Test, output);
                 CampaignProgressTests.Run(config, Test, output);
@@ -217,6 +250,7 @@ namespace OfflineEngine
                     OrdinaryRuleTests.Run(config, Test);
                     StrategicDecisionTests.Run(config, Test);
                 }
+                ModPathTests.Run(config, Test, output);   // ENG-138: mod file paths stay inside the mod folder
                 StoryChoiceTests.Run(config, Test, output);   // last: they start real matches
             }
             finally

@@ -34,7 +34,15 @@ namespace OfflineEngine
             try
             {
                 foreach (ServerCard item in ItemsOf(gameState.CardCatalog, wielder))
-                    if (item.TriggeredEffects.Count > 0 && ServerEffectUtilities.TriggerDirectEffectEventFromCard(gameState, triggerEvent, item)) __result = true;
+                {
+                    if (item.TriggeredEffects.Count == 0) continue;
+                    // ENG-60: a Last Gasp that finds the item's own discard copy (IsDiscardCopy, Self: Heirloom Greatsword and Gateslayer Axe
+                    // "return to your hand", Stolen Pants re-equips itself) acts as the item. With the wielder as Self it found the
+                    // wielder's discard copy, so the creature came back instead of the weapon.
+                    ServerEffectUtilities.TriggerEvent e = triggerEvent.Type == EffectTriggerType.LastGaspTrigger && OwnCopyLastGasp(item.TriggeredEffects)
+                        ? new ServerEffectUtilities.TriggerEvent(EffectTriggerType.LastGaspTrigger, item, gameState.Players) : triggerEvent;
+                    if (ServerEffectUtilities.TriggerDirectEffectEventFromCard(gameState, e, item)) __result = true;
+                }
             }
             finally { forwarding = false; }
         }
@@ -68,8 +76,10 @@ namespace OfflineEngine
         // because with the wielder as Self nothing is equipped with it, so that part does nothing (Throne Aligned didn't shackle; Bone Bow
         // didn't ask for a target). An item keeps its wielder as Self if:
         //  1. every such check is inside an action that only plays a visual effect (PlayCustomFx; Stendarr's Hammer);
-        //  2. a Summon with a real check uses its wielder as the effect source (ItemUsesWielderAsEffectSource; Sword of the Inferno);
-        //  3. a Last Gasp looks for the item's own discard copy (IsDiscardCopy, Self), which needs the wielder as Self (Stolen Pants, ENG-60); or
+        //  2. (removed by ENG-43: a Summon that uses its wielder as the effect source and also checks "equipped with Self", Sword of the
+        //     Inferno, gets the item too; CommandRestoration.ValidCardTarget then keeps the item as Self for its target. A flagged Summon
+        //     without that check never reaches this rule, so it keeps the wielder as before);
+        //  3. (removed by ENG-60: a Last Gasp that finds the item's own discard copy now acts as the item, so Stolen Pants' Summon gets the item too); or
         //  4. a Summon checks a lane against Self without UseItemOwner (InSameLane): an equipped item is on the item board, so no creature
         //     would be in its lane.
         // Other triggers (Slay, Pilfer, Veteran, Last Gasp) still use the wielder.
@@ -83,17 +93,38 @@ namespace OfflineEngine
                 Found found = Scan(t);
                 if (found.SameLane) return false;                                      // 4
                 if (found.Checks == 0) continue;                                       // no check outside visual effects in this Summon (1)
-                if (t.ItemUsesWielderAsEffectSource) return false;                     // 2
                 needed = true;
             }
-            if (!needed) return false;
-            foreach (TriggeredEffect t in triggers)
+            return needed;
+        }
+
+        // ENG-43: true when an item effect's own rule (its target selectors or effects) checks "equipped with Self" outside visual
+        // effects, the same check UsesItemAsSelf counts. Rule data is shared and unchanging, so each selector list is walked once.
+        private static readonly Dictionary<object, bool> named = new Dictionary<object, bool>(new SameObject<object>());
+        public static bool NamesEquippedSelf(List<Effect> effects, List<DecisionConditionalExpression> selectors)
+        {
+            object key = (object)selectors ?? effects;
+            if (key == null) return false;
+            bool result;
+            lock (named)
             {
-                if (t == null || t.TriggerType != EffectTriggerType.LastGaspTrigger) continue;
-                Found found = Scan(t);
-                if (found.OwnCopy) return false;                                       // 3
+                if (named.TryGetValue(key, out result)) return result;
+                Found found = new Found();
+                Walk(selectors, false, found, new Dictionary<object, bool>(new SameObject<object>()), 0);
+                Walk(effects, false, found, new Dictionary<object, bool>(new SameObject<object>()), 0);
+                result = found.Checks > 0;
+                named[key] = result;
             }
-            return true;
+            return result;
+        }
+
+        // ENG-60: true when one of the item's Last Gasps looks for the item's own discard copy (IsDiscardCopy, Self).
+        public static bool OwnCopyLastGasp(List<TriggeredEffect> triggers)
+        {
+            if (triggers == null) return false;
+            foreach (TriggeredEffect t in triggers)
+                if (t != null && t.TriggerType == EffectTriggerType.LastGaspTrigger && Scan(t).OwnCopy) return true;
+            return false;
         }
 
         private sealed class Found { public int Checks; public bool SameLane, OwnCopy; }
