@@ -25,14 +25,31 @@ namespace OfflineEngine
             return lanes;
         }
 
+        public static bool SendRecruit = true;   // ENG-144; false only in the test that shows the old shape
+        private static readonly System.Reflection.FieldInfo openHeaders = HarmonyLib.AccessTools.Field(typeof(HistoryLog), "_openHeaderCount");
+
         public static ServerCard SummonRecruit(Simulation s, ServerEffectUtilities.TriggerGameState gs, PlayerState player, ServerCard item, BoardLaneTarget target)
         {
             int lane = target == BoardLaneTarget.MyLeftLane ? 0 : 1;
             int recruitId = RecruitId(s, GameManager.Instance.GetCard(item.CardId));
-            ServerCard recruit = ServerCardCatalog.CreateCard(gs, recruitId, false, GameZoneName.CreatureBoard, lane, CardInsertionType.Bottom, player.NetId, null, null);
-            if (recruit == null) throw new System.InvalidOperationException("Mobilize Recruit creation failed: " + recruitId);
-            ServerEffectUtilities.TriggerWhenCardEntersBoard(gs, recruit); // also fires the Recruit's Summon (OfflineSummonRestoration)
-            return recruit;
+            if (!SendRecruit)
+            {   // the old shape, kept for the test only: the catalog call writes no history, so the client never saw the Recruit
+                ServerCard old = ServerCardCatalog.CreateCard(gs, recruitId, false, GameZoneName.CreatureBoard, lane, CardInsertionType.Bottom, player.NetId, null, null);
+                if (old == null) throw new System.InvalidOperationException("Mobilize Recruit creation failed: " + recruitId);
+                ServerEffectUtilities.TriggerWhenCardEntersBoard(gs, old);
+                return old;
+            }
+            // ENG-144: create the Recruit with the native token action, which writes ActionCreateToken so the client shows it (and
+            // lets the player sacrifice or target it), and fires its entering triggers as before. The play's own event is not open
+            // yet here, and HistoryLog.AddInstant drops an item written with no event open, so it gets its own event (as ENG-139).
+            GameZone.Position position = s.CardCatalog.FindInsertionPosition(player.NetId, GameZoneName.CreatureBoard, lane, CardInsertionType.Bottom);
+            bool open = (int)openHeaders.GetValue(s.HistoryLog) <= 0;
+            if (open) s.HistoryLog.StartEvent(HistoryType.EventTrigger, player.NetId, item.NetUid, CardNetUid.GetInvalid(), -1);
+            List<ServerCard> created;
+            try { created = PlayerActions.CreateToken.StaticExecute(gs, item, GameManager.Instance.GetCard(recruitId), false, GameZoneType.Board, position, player.NetId, 1, -1, null); }
+            finally { if (open) s.HistoryLog.EndEvent(); }
+            if (created == null || created.Count != 1) throw new System.InvalidOperationException("Mobilize Recruit creation failed: " + recruitId);
+            return created[0];
         }
 
         private static int RecruitId(Simulation s, Card item)

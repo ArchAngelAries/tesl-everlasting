@@ -6,10 +6,11 @@ namespace OfflineEngine
 {
     public static class GourmetSummonTests
     {
-        private const int Crab = 620729069, Leviathan = 1427457192, SweetRoll = 1843354014;
+        private const int Crab = 620729069, Leviathan = 1427457192, SweetRoll = 1843354014, CoreSweetRoll = -163092025;
         public static void Run(GameConfiguration config, Action<string, Action> test)
         {
             Case(config, test, "normal", 694231768);
+            // The exclusive Gourmet's original rule transforms into the other Core Sweet Roll (-163092025, also 0/1, same rules).
             Case(config, test, "exclusive", -1192168222);
             // GitHub issue #2: Dark Rebirth (sacrifice a creature to summon a copy of it) on Grisly Gourmet must run the
             // copy's Summon and transform a 2-power-or-less enemy into a Sweet Roll.
@@ -63,7 +64,8 @@ namespace OfflineEngine
                         ActorCardNetUid = choice.CardNetUid, TargetCardNetUid = foe.NetUid.Id, EquipCardNetUid = CardNetUid.GetInvalid().Id });
                     f.Until(delegate { return OriginalTargetedSummonTests.Ready(f.Sim); });
                     // Native TransformCard moves the old instance to Purgatory and creates a replacement.
-                    List<ServerCard> rolls = f.Sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return c.CardId == SweetRoll; },
+                    int roll = id == -1192168222 ? CoreSweetRoll : SweetRoll;
+                    List<ServerCard> rolls = f.Sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return c.CardId == roll; },
                         f.Sim.Players[enemy].NetId, GameZoneName.CreatureBoard);
                     Require(rolls.Count == 1 && rolls[0].OwnerNetId == f.Sim.Players[enemy].NetId && rolls[0].CurrentLaneIndex == 0
                         && rolls[0].QueryAttribute(AttributeType.Attack).Value == 0 && rolls[0].CurrentHealth == 1

@@ -659,6 +659,26 @@ namespace OfflineEngine
                 int granted = OfflineMods.GrantOwnership(d);
                 Require(granted == 1 + OfflineMods.CardIds.Count && d.TotalCopies(housecarl.ResourceId.Id) == 3 && d.decks.Count == 1 && OfflineMods.GrantOwnership(d) == 0,
                     "Ownership grant wrong or repeated (" + granted + ").");
+                // ENG-148: a card granted as unique (1 copy, old marker or ":1") whose playset is now 3 is topped up to 3; a
+                // ":3" marker gives nothing more (the player may have spent copies); a larger count is never lowered.
+                int hc = housecarl.ResourceId.Id;
+                foreach (string before in new string[] { "mod-card:" + hc, "mod-card:" + hc + ":1" })
+                {
+                    OfflinePlayerStateData up = new OfflinePlayerStateData();
+                    OfflineMods.GrantOwnership(up);
+                    up.grantedChoices.RemoveAll(delegate(string m) { return m.StartsWith("mod-card:" + hc, StringComparison.Ordinal); });
+                    up.grantedChoices.Add(before);
+                    up.AddCards(hc, 1 - up.TotalCopies(hc));
+                    Require(up.TotalCopies(hc) == 1, "Setup: one copy expected.");
+                    Require(OfflineMods.GrantOwnership(up) == 1 && up.TotalCopies(hc) == 3 && up.grantedChoices.Contains("mod-card:" + hc + ":3")
+                        && !up.grantedChoices.Contains(before), "A grown playset was not topped up after marker " + before + " (" + up.TotalCopies(hc) + ").");
+                    up.AddCards(hc, -2);
+                    Require(OfflineMods.GrantOwnership(up) == 0 && up.TotalCopies(hc) == 1, "A full grant was repeated after the player spent copies.");
+                }
+                OfflinePlayerStateData many = new OfflinePlayerStateData();
+                many.AddCards(hc, 5);
+                OfflineMods.GrantOwnership(many);
+                Require(many.TotalCopies(hc) >= 5, "The grant lowered a player's count to " + many.TotalCopies(hc) + ".");   // the mod deck adds its own copies
             });
             test("mod-sample-cards-real-paid-play-and-smoke", delegate {
                 List<string> failures = new List<string>();

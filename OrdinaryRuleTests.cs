@@ -42,6 +42,13 @@ namespace OfflineEngine
                     && Object.ReferenceEquals(auras, avatar.Auras) && Object.ReferenceEquals(ability, avatar.ActivatedAbility),
                     "Ordinary scope did not restore all original configuration references.");
             });
+            // ENG-147: the second player's Ring of Magicka is drawn from the start (the client needs its RingUsesLeft in history).
+            test("eng147-ordinary-ring-uses-sent-at-match-start", delegate
+            {
+                Require(RingSent(config, false) == 0, "Old shape: the Ring's uses were already sent; the test no longer shows the bug.");
+                int sent = RingSent(config, true);
+                Require(sent == 1, "The second player's RingUsesLeft (3) was sent " + sent + " times by the first turn start, expected once.");
+            });
             test("ordinary-native-ring-once-per-turn-three-charges", delegate
             {
                 using (Fixture f = new Fixture(config))
@@ -131,6 +138,27 @@ namespace OfflineEngine
                 && t.EffectTriggerQueues.Active.Count == 0 && t.EffectTriggerQueues.Pending.Count == 0 && t.EffectTriggerQueues.After.Count == 0;
         }
         private static void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
+
+        private static readonly System.Reflection.FieldInfo historyMessages = HarmonyLib.AccessTools.Field(typeof(HistoryLog), "_messageLog");
+        private static int RingSent(GameConfiguration config, bool fix)
+        {
+            bool saved = OrdinaryMatchRules.ShowRingAtStart; OrdinaryMatchRules.ShowRingAtStart = fix;
+            try
+            {
+                using (Fixture f = new Fixture(config))
+                {
+                    int found = 0;
+                    foreach (object o in (System.Collections.IList)historyMessages.GetValue(f.Sim.HistoryLog))
+                    {
+                        HistoryItem item = o as HistoryItem;
+                        if (item != null && item.Type == HistoryType.ActionSetPlayerAttribute && item.PlayerAttributeName == (int)AttributeType.RingUsesLeft
+                            && item.ActingPlayerInstanceId == f.Sim.Players[1].NetId.Id && item.PlayerAttributeValue == 3) found++;
+                    }
+                    return found;
+                }
+            }
+            finally { OrdinaryMatchRules.ShowRingAtStart = saved; }
+        }
 
         private sealed class Fixture : IDisposable
         {

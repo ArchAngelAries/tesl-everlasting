@@ -514,12 +514,40 @@ namespace OfflineEngine
         public static Simulation.DecisionStatus ProcessBetray(Simulation s, TurnState t, Decision d)
         { return OfflineBetrayRestoration.ProcessBetray(s, t, d); }
 
+        // ENG-145 safeguard (cause not found): the client never offers Covenant Oathman's "give an item in your hand +2/+2"
+        // choice (its card keeps animating, and BoardInputController only forces targeting for a card that is not animating), so
+        // the match waited forever. For the player, the server picks the item itself: the most expensive item in the hand (the
+        // first offered on a tie). The AI chooses as before.
+        public static bool ChooseHandItemForPlayer = true;   // false only in the test that shows the old shape
+        private const int CovenantOathman = 2116050591;
+        public static Decision OathmanHandChoice(Simulation s, CardCommandList commands)
+        {
+            if (commands == null || commands.ValidCommands.Count != 1) return null;
+            CardCommandState c = commands.ValidCommands[0];
+            if ((c.ValidCardCommandMask & (int)CardCommand.ChooseTarget) == 0 || c.PlayTargets.Count == 0) return null;
+            ServerCard source = Card(s, c.CardNetUid);
+            if (source == null || source.CardId != CovenantOathman) return null;
+            ServerCard best = null;
+            foreach (int id in c.PlayTargets)
+            {
+                ServerCard target = Card(s, id);
+                if (target == null || target.CurrentGameZoneType != GameZoneType.Hand) return null;   // only a choice made in the hand
+                if (best == null || target.QueryAttribute(AttributeType.ManaCost).Value > best.QueryAttribute(AttributeType.ManaCost).Value) best = target;
+            }
+            return NewDecision(commands, c, CcgRpc.DecisionType.Play, best.NetUid.Id);
+        }
+
         public static void GetPlayerDecision(Simulation s, TurnState t)
         {
             if (t.CurrentCommandItem == null || t.CurrentCommandItem.CommandList == null) return;
             PlayerState p = s.Players[t.ActivePlayerIndex];
             Decision decision;
-            if (p.IsHuman || s._disableAiDecisions)
+            if (p.IsHuman && ChooseHandItemForPlayer)
+            {
+                decision = OathmanHandChoice(s, t.CurrentCommandItem.CommandList);   // ENG-145 safeguard
+                if (decision == null) { PlayerServiceClient client = s.PlayerServiceClients[t.ActivePlayerIndex]; decision = client == null ? null : client.PopNextDecision(); }
+            }
+            else if (p.IsHuman || s._disableAiDecisions)
             {
                 PlayerServiceClient client = s.PlayerServiceClients[t.ActivePlayerIndex];
                 decision = client == null ? null : client.PopNextDecision();
@@ -744,7 +772,10 @@ namespace OfflineEngine
         {
             if (s._turnStateStack.Count == 0) return false;
             OfflineAuraRestoration.Apply(State(s, s._turnStateStack.Peek()), s.Players[s._turnStateStack.Peek().ActivePlayerIndex]);   // ENG-106 family: refresh inside an event
-            List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return !card.HasSubtype(CardSubtype.Avatar) && card.ShouldBeDiscarded(s.CardCatalog); });
+            // ENG-146: a support out of uses waits for the ordinary death step, so its own after-use trigger runs first (Skyforge's
+            // third use turns it into Underforge; ENG-28's early removal took it off the board before that, since 1.0.10).
+            List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return !card.HasSubtype(CardSubtype.Avatar)
+                && !(SupportsWait && card.HasSubtype(CardSubtype.Support)) && card.ShouldBeDiscarded(s.CardCatalog); });
             if (dead.Count > 0) DiscardCards(State(s, s._turnStateStack.Peek()), dead, -1, false);
             return dead.Count > 0;
         }
@@ -764,6 +795,7 @@ namespace OfflineEngine
             try { DiscardCards(State(s, s._turnStateStack.Peek()), dead, -1, false); }
             finally { if (open) s.HistoryLog.EndEvent(); }
         }
+        public static bool SupportsWait = true;   // ENG-146; false only in the test that shows the old shape
         public static bool OpenEventForDiscards = true;   // false only in the test that shows the old drop
         private static readonly FieldInfo openHeaders = AccessTools.Field(typeof(HistoryLog), "_openHeaderCount");
 

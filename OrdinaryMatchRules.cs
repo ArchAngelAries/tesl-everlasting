@@ -79,7 +79,20 @@ namespace OfflineEngine
             int uses = player.QueryAttribute(AttributeType.RingUsesLeft).Value;
             if (uses < 0 || uses > 3) throw new NotSupportedException("Ordinary ring charges are outside 0..3.");
             PlayerActions.SetAttribute.StaticExecute(sim.HistoryLog, player, AttributeType.CanUseRing, uses > 0 ? 1 : 0);
+            // ENG-147: the client draws a Ring of Magicka only when it receives the player's RingUsesLeft (SequenceSetPlayerAttribute);
+            // the starting override sets it without history, so the Ring stayed hidden until its first use. Send it once per match.
+            if (ShowRingAtStart && !ReferenceEquals(ringShownFor, sim))
+            {
+                ringShownFor = sim;
+                foreach (PlayerState p in sim.Players)
+                {
+                    int left = p.QueryAttribute(AttributeType.RingUsesLeft).Value;
+                    if (left > 0) PlayerActions.SetAttribute.StaticExecute(sim.HistoryLog, p, AttributeType.RingUsesLeft, left);
+                }
+            }
         }
+        public static bool ShowRingAtStart = true;   // ENG-147; false only in the test that shows the old shape
+        private static object ringShownFor;
 
         private static void ValidateCreatureLanes(Scenario scenario)
         {

@@ -115,6 +115,7 @@ namespace OfflineEngine
                 DiscardEventTests.Run(config, Test);   // ENG-139 (ENG-106 family): discards outside an event
                 SentWaitingTests.Run(config, Test);   // ENG-140: what the discards leave is sent with the same list
                 ViewDiscardTests.Run(config, Test);   // ENG-142: a card discarded from the View zone leaves the screen
+                ReportedMatchTests.Run(config, Test);   // ENG-144, ENG-145, ENG-146: player reports on 1.0.11
                 CheatPickerTests.Run(Test);   // ENG-143: the F10 pickers step over the copies of one card
                 ShackleTests.Run(config, Test);   // ENG-129
                 ItemCandidateTests.Run(config, Test);   // AGT-10

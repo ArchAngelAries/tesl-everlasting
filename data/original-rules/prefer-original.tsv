@@ -376,3 +376,5 @@ card_id	name	reason
 1351032432	Thieves Guild Fence	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
 735287286	Mantikora	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
 2128326289	Blademaster Porcia	ENG-111: already runs its original graph (original-graph); listed so the tests recognise the restored rules
+-876842357	Staff of Ice	ENG-59: original has its own prompt and does not offer the wielder; same 2 damage
+2107660239	Quicksilver Crossbow	ENG-59: original has its own prompt and does not offer the wielder; same 1 damage

@@ -659,12 +659,22 @@ namespace OfflineEngine
             foreach (int id in CardIds)
             {
                 if (IsEarnedCard(id)) continue;                  // from packs, rewards and crafting instead
-                string marker = "mod-card:" + id;
-                if (d.grantedChoices.Contains(marker)) continue;
+                // ENG-148: the marker keeps the playset size granted ("mod-card:<id>:<copies>"), so a card whose playset grows
+                // later (unique made non-unique) is topped up once more; a player's count is never lowered. An old marker
+                // without a size ("mod-card:<id>") counts as 1 granted copy.
                 Card card = GameManager.Instance.GetCard(id);
                 int copies = card == null ? 3 : (card.Unique ? 1 : Math.Max(1, card.MaxCopies));
+                string old = "mod-card:" + id, prefix = old + ":";
+                int given = d.grantedChoices.Contains(old) ? 1 : 0;
+                foreach (string m in d.grantedChoices)
+                {
+                    int n;
+                    if (m.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(m.Substring(prefix.Length), out n) && n > given) given = n;
+                }
+                if (given >= copies) continue;
                 if (d.TotalCopies(id) < copies) d.AddCards(id, copies - d.TotalCopies(id));
-                d.grantedChoices.Add(marker); granted++;
+                d.grantedChoices.RemoveAll(delegate(string m) { return m == old || m.StartsWith(prefix, StringComparison.Ordinal); });
+                d.grantedChoices.Add(prefix + copies); granted++;
             }
             return granted;
         }

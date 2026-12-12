@@ -15,6 +15,10 @@ namespace OfflineEngine
             test("item-last-gasp-not-on-silence-disposal", delegate { LastGasp(config, true); });
             test("item-staff-of-ice-paid-equip-explicit-target", delegate { ChosenDamage(config, -876842357, 2); });
             test("item-quicksilver-crossbow-paid-equip-explicit-target", delegate { ChosenDamage(config, 2107660239, 1); });
+            // ENG-59: both run their original rules, which have their own prompt (they showed Shield Breaker's "Choose a creature
+            // to lose Guard.") and never offer the wielder; the damage is unchanged (the two tests above).
+            test("item-staff-of-ice-own-prompt", delegate { OwnPrompt(config, -876842357, "Alliance_War.Cards.StaffofIce.Prompt"); });
+            test("item-quicksilver-crossbow-own-prompt", delegate { OwnPrompt(config, 2107660239, "1abf2861-6658-11e7-9598-0800200c9a66.Prompt1"); });
         }
 
         private static void LastGasp(GameConfiguration config, bool silence)
@@ -79,6 +83,7 @@ namespace OfflineEngine
                 TurnState choice = s._turnStateStack.Peek(); CardCommandList prompt = choice.CurrentCommandItem.CommandList;
                 CardCommandState command = prompt.ValidCommands[0];
                 Require(choice.ActivePlayerIndex == me && command.PlayTargets.Contains(target.NetUid.Id), "Item Summon prompt omitted selected enemy or wrong player chooses.");
+                Require(!command.PlayTargets.Contains(wielder.NetUid.Id), "ENG-59: the item's Summon offers its own wielder as a target.");
                 Require(target.CurrentHealth == health && other.CurrentHealth == otherHealth, "Damage occurred before explicit selection.");
                 Decision select = new Decision { Type = CcgRpc.DecisionType.Play, CommandUid = prompt.ListUid,
                     ActorCardNetUid = command.CardNetUid, TargetCardNetUid = target.NetUid.Id, EquipCardNetUid = CardNetUid.GetInvalid().Id };
@@ -92,6 +97,14 @@ namespace OfflineEngine
                     "Item equip attachment/payment differs.");
             }
         }
+        private static void OwnPrompt(GameConfiguration config, int id, string key)
+        {
+            Require(OriginalGraphRules.PreferredIds.Contains(id), "ENG-59: card " + id + " does not run its original rules.");
+            TriggeredEffect summon = config.FindCardById(id).TriggeredEffects.Find(delegate(TriggeredEffect t) { return t.TriggerType == EffectTriggerType.Summon; });
+            string got = summon == null ? null : summon.TargetingPrompt.RawKey;
+            Require(got == key, "ENG-59: card " + id + " Summon prompt key is '" + got + "', expected '" + key + "'.");
+        }
+
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     }
 }

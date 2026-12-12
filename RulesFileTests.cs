@@ -10,10 +10,12 @@ namespace OfflineEngine
     // missing or changed in any way.
     public static class RulesFileTests
     {
-        private static readonly int[] Twelve = { -2028696251, 1329094148, -433251899, -1476116893, 1655938757, -876842357,
-            -1346805516, 2107660239, -1798266156, 1664227168, -1179285674, -1450677719 };
-        // Reconstruction Engine and the three Sweet Rolls use their original rules
-        private static readonly int[] LeftOut = { 1693378422, 1843354014, -163092025, -2068621696 };
+        // The file holds 12 cards; since ENG-59 Staff of Ice (-876842357) and Quicksilver Crossbow (2107660239) run their original
+        // rules (prefer-original.tsv), so 10 of them use it.
+        private static readonly int[] Twelve = { -2028696251, 1329094148, -433251899, -1476116893, 1655938757,
+            -1346805516, -1798266156, 1664227168, -1179285674, -1450677719 };
+        // Reconstruction Engine, the three Sweet Rolls and the two ENG-59 items use their original rules
+        private static readonly int[] LeftOut = { 1693378422, 1843354014, -163092025, -2068621696, -876842357, 2107660239 };
 
         public static void Run(GameConfiguration config, Action<string, Action> test, string output)
         {
@@ -22,7 +24,7 @@ namespace OfflineEngine
                 List<string> wrong = new List<string>();
                 foreach (int id in Twelve) if (!got.Contains(id)) wrong.Add("not prepared: " + id + " " + OriginalSpecRules.SkipReason(id));
                 foreach (int id in got) if (Array.IndexOf(Twelve, id) < 0) wrong.Add("extra: " + id);
-                Require(wrong.Count == 0 && got.Count == 12, got.Count + " cards use the rules file. " + string.Join("; ", wrong.ToArray()));
+                Require(wrong.Count == 0 && got.Count == 10, got.Count + " cards use the rules file. " + string.Join("; ", wrong.ToArray()));
                 // the rule report shows which rules each card really got
                 Dictionary<int, string> report = new Dictionary<int, string>();
                 foreach (string line in File.ReadAllLines(Path.Combine(output, "rule-import-results.tsv")))
@@ -34,7 +36,7 @@ namespace OfflineEngine
                 foreach (int id in LeftOut) Require(report.ContainsKey(id) && report[id].Contains("original-graph") && !report[id].Contains("reconstructed"), "Rule report: " + id + " " + (report.ContainsKey(id) ? report[id] : "absent"));
                 int compiled = 0;
                 foreach (string kind in report.Values) if (kind.Contains("reconstructed-spec-compiled")) compiled++;
-                Require(compiled == 12, compiled + " cards are spec-compiled in the rule report.");
+                Require(compiled == 10, compiled + " cards are spec-compiled in the rule report.");
             });
 
             test("rules-file-is-in-the-shipped-data", delegate {

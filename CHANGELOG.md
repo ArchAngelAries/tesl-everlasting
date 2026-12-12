@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.12 — Fixes for matches that could not go on, and for cards that did not show
+
+- **Mobilize:** a Recruit summoned by an item with Mobilize now appears in its lane, for you and for the AI, and you
+  can target or sacrifice it.
+- **Covenant Oathman:** its Summon no longer stops the match. For now the game gives +2/+2 to the most expensive item
+  in your hand itself, instead of asking you to choose one.
+- **Skyforge:** after its third use it turns into Underforge again.
+- **Ring of Magicka:** in Practice matches the ring of the player who goes second is shown from the start.
+- **Staff of Ice and Quicksilver Crossbow:** their Summon shows their own text, and the wielder is no longer offered
+  as a target.
+- **Mod cards:** when a mod card changes from unique to non-unique, your collection gets the extra copies. On the first start after updating, mod cards you own fewer copies of than a full playset are filled up once.
+
 ## 1.0.11 — Stats that update at once, a tutorial choice, and stronger AI opponents
 
 - **Board updates at once:** when a creature dies in combat, the stats its death changes (Vastarie's power, for example)
