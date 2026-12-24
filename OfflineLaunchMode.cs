@@ -80,6 +80,11 @@ namespace OfflineEngine
             ProcessStartInfo start = new ProcessStartInfo(OfflinePaths.OnMac ? all[0] : Process.GetCurrentProcess().MainModule.FileName, string.Join(" ", args.ToArray()));
             start.WorkingDirectory = GameRoot();
             start.UseShellExecute = false;
+            if (OfflinePaths.OnMac)
+            {   // BepInEx is loaded through these variables (run_bepinex.sh); the mark says it is already loaded in this process
+                start.EnvironmentVariables.Remove("DOORSTOP_INITIALIZED");
+                start.EnvironmentVariables["DYLD_INSERT_LIBRARIES"] = Path.Combine(GameRoot(), "libdoorstop.dylib");
+            }
             UnityEngine.Debug.Log("OFFLINE LAUNCH: switching to " + mode + " mode; restarting");
             Process.Start(start);
             Process.GetCurrentProcess().Kill();
