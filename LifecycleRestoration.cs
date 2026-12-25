@@ -654,7 +654,11 @@ namespace OfflineEngine
             // Continuous conditions must reflect the event before its queued consequence runs.
             // E.g. a broken Ward removes Prankster Mage's Guard before native AddCover tests Guard.
             OfflineAuraRestoration.Apply(state);
-            if (!ServerEffectUtilities.TestTriggerEffectConditions(state, context) || !ServerEffectUtilities.TestBeforeTargetingEffectConditions(state, context))
+            // While the player is choosing, do not test again: a requirement such as "you have a creature" reports its result to the
+            // client on every test, and the board does not accept the choice while it still plays those reports (Unfinished Business).
+            bool waitingForChoice = ServerEffectUtilities.IsPlayerDecisionRequired(context, turn.CustomUICards)
+                && turn.Phase == TurnPhase.Interrupt && turn.CurrentCommandItem != null && turn.TriggerDecision == null;
+            if (!waitingForChoice && (!ServerEffectUtilities.TestTriggerEffectConditions(state, context) || !ServerEffectUtilities.TestBeforeTargetingEffectConditions(state, context)))
             { queues.Active.Dequeue(); OfflineExalt.AfterChoice(state, context); return true; }
             // Custom-card choices (original graphs): the native TestAndExecuteTriggeredEffectFromQueue runs the main group
             // (BuildCustomUiServerCards / BuildCustomUiCards fill CustomUICards), then the chosen CustomUiEffectGroup and
