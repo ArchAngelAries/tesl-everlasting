@@ -62,7 +62,7 @@ namespace OfflineEngine
             // Guard first: any failure below must never fall back to the online boot.
             harmony.Patch(AccessTools.Method(typeof(BestHTTP.HTTPManager), "SendRequest", new Type[] { typeof(BestHTTP.HTTPRequest) }),
                 new HarmonyMethod(typeof(OfflineNativeFlow), "LoopbackOnly"), null, null, null, null);
-            string root = Path.GetDirectoryName(Application.dataPath);
+            string root = OfflinePaths.GameRoot();
             exportDirectory = OfflinePaths.Exports();
             OfflinePackService.StoreArtDirectory = Path.GetFullPath(OfflinePaths.Data("store-art"));
             Directory.CreateDirectory(exportDirectory);

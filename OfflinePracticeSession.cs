@@ -57,7 +57,7 @@ namespace OfflineEngine
             Instance = session;
             session.config = configuration;
             session.directory = output;
-            session.profile = OfflineLocalProfile.Open(Path.GetDirectoryName(Application.dataPath));
+            session.profile = OfflineLocalProfile.Open(OfflinePaths.GameRoot());
             session.username = session.profile.Username;
             Application.SetStackTraceLogType(LogType.Error, StackTraceLogType.Full);
             Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.Full);

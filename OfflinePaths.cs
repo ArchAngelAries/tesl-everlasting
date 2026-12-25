@@ -14,7 +14,14 @@ namespace OfflineEngine
     // the game folder.
     public static class OfflinePaths
     {
-        public static string GameRoot() { return Path.GetDirectoryName(Application.dataPath); }
+        public static bool OnMac { get { return Application.platform == RuntimePlatform.OSXPlayer; } }
+
+        // Windows: dataPath is <game>/The Elder Scrolls Legends_Data. macOS: <game>/app.app/Contents.
+        public static string GameRoot()
+        {
+            string parent = Path.GetDirectoryName(Application.dataPath);
+            return OnMac ? Path.GetDirectoryName(parent) : parent;
+        }
 
         private static string devRoot;
         private static bool devRootKnown;

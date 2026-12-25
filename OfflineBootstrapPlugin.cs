@@ -163,7 +163,7 @@ namespace OfflineEngine
         private IEnumerator LoadInstalledConfiguration()
         {
             SetStatus("Loading installed asset manifests");
-            if (!File.Exists(Path.Combine(Application.streamingAssetsPath, "windows")))
+            if (!File.Exists(Path.Combine(Application.streamingAssetsPath, OfflinePaths.OnMac ? "osx" : "windows")))
                 throw new FileNotFoundException("The installed Windows asset manifest is missing.");
             yield return AssetCatalog.Instance.InitializeLocalResources();
             AssetCatalog.PreloadChoiceMade = true;
