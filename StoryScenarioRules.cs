@@ -125,7 +125,7 @@ namespace OfflineEngine
                                 if (preset != null && (preset.Cards == null || preset.Cards.Count == 0) && !filledDecks.ContainsKey(preset))
                                 {
                                     filledDecks[preset] = preset.Cards;
-                                    preset.Cards = OfflineAiDecks.Reconstruct(config, deck, preset);
+                                    preset.Cards = OfflineAiDecks.Reconstruct(config, deck, preset, scenario.ResourceId.UniqueName);
                                 }
                         }
                     }

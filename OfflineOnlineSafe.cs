@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace OfflineEngine
 {
-    // Online launches (owner's multiplayer table, BACKLOG top): only what the player alone sees or hears is allowed online.
+    // Online launches: only what the player alone sees or hears is allowed online.
     // This mode installs nothing that touches services, matches, rules or other players: image replacements (remasters),
     // sound replacements, music, board skins and board edits from the enabled mods (their "local" content only; cards, decks,
     // avatars, card backs, emotes, game modes and stories stay offline), plus the graphics and display options. There are no

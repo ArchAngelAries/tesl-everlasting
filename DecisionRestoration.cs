@@ -245,13 +245,43 @@ namespace OfflineEngine
         // in its play zone and its discard pile view never listed actions (owner 2026-11-06; Reborn's client is told:
         // ADD_TO_DISCARD, capture 2026-11-05). The same instance stays in the cemetery (Betray replays it from there), so the
         // client gets MOVE_CARDS to the cemetery, which recycles its play-zone card and adds it to the discard list.
-        public static void ActionToCemetery(ServerEffectUtilities.TriggerGameState gs, ServerCard card)
+        //
+        // ENG-149: natively a card reaches the discard pile through the Last Gasp (Deathrattle) zone: MoveToDeathrattle moves it
+        // there and creates a new copy in the cemetery that remembers it (FinishCemeteryCreation sets PreviousInstanceId); the
+        // flush later sends the original to Purgatory. Hannibal Traven learns an action from that move (WhenCardMoveComplete:
+        // the action in the Last Gasp zone, previously on the board) by linking its discard copy (IsDiscardCopy, Inciter), so
+        // with the same instance moved straight to the cemetery there was no copy and he learned nothing. While such a card is
+        // on the action owner's board the action takes the native path, with the history a dying creature sends
+        // (AddToDiscard for the copy, MoveCards for the original); otherwise it moves as before. Returns the card now in the
+        // discard pile (the copy on the native path), for Betray.
+        public static bool LearnersSeeDiscardCopy = true;
+        public static ServerCard ActionToCemetery(ServerEffectUtilities.TriggerGameState gs, ServerCard card)
         {
+            if (LearnersSeeDiscardCopy && card.CurrentGameZoneType == GameZoneType.Board && LearnerOnBoard(gs, card))
+            {
+                ServerCard copy = ServerCardCatalog.MoveToDeathrattle(gs, card, ServerCardCatalog.MoveOperationType.Untyped);
+                if (copy != null && gs.Log != null)
+                {
+                    HistoryItem moved = new HistoryItem { Type = HistoryType.ActionMoveCards, ActorCardNetUid = card.NetUid.Id, AssetHash = -1 };
+                    moved.AffectedCardsArray.Add(card.HistoryCreate_FullStateCard(gs.CardCatalog));
+                    gs.Log.AddInstant(moved);
+                }
+                if (copy != null) return copy;
+            }
             ServerCardCatalog.MoveToCemetery(gs, card, ServerCardCatalog.MoveOperationType.Untyped);
-            if (gs.Log == null || card.CurrentGameZoneType != GameZoneType.Cemetery) return;
+            if (gs.Log == null || card.CurrentGameZoneType != GameZoneType.Cemetery) return card;
             HistoryItem item = new HistoryItem { Type = HistoryType.ActionMoveCards, ActorCardNetUid = card.NetUid.Id, AssetHash = -1 };
             item.AffectedCardsArray.Add(card.HistoryCreate_FullStateCard(gs.CardCatalog));
             gs.Log.AddInstant(item);
+            return card;
+        }
+
+        private static bool LearnerOnBoard(ServerEffectUtilities.TriggerGameState gs, ServerCard action)
+        {
+            foreach (ServerCard c in gs.CardCatalog.GatherDynamicCardList())
+                if (c != null && c != action && c.OwnerNetId == action.OwnerNetId && c.CurrentGameZoneType == GameZoneType.Board
+                    && OfflineItemTriggers.LinksInciterCopy(c.TriggeredEffects)) return true;
+            return false;
         }
 
         // ENG-130: a card's own effects carry no acting lane (-1), as natively (TriggerEffectsListInternal gives -1 unless a lane
@@ -299,6 +329,9 @@ namespace OfflineEngine
             if (card.CurrentGameZoneType != GameZoneType.Prophecy && OfflineBetrayRestoration.HasPending(s) != fromBetray) return Reject("5", d);
             bool free = card.CurrentGameZoneType == GameZoneType.Prophecy || fromBetray;
             bool fromHand = card.CurrentGameZoneType == GameZoneType.Hand && !fromBetray;   // ENG-70: Exalt is offered on these plays only
+            // ENG-156: Betray given by another card ("Your actions have Betray": Mushroom Tower) reaches cards in the hand only, so it
+            // is read before the action leaves it.
+            bool betrayInHand = card.HasSubtype(CardSubtype.Spell) && card.QueryAttribute(AttributeType.Betray).Value > 0;
             int cost = free ? 0 : card.QueryAttribute(AttributeType.ManaCost).Value;
             if (p.QueryAttribute(AttributeType.Mana).Value < cost) return Reject("6", d);
             ServerEffectUtilities.TriggerGameState gs = State(s, t);
@@ -377,8 +410,9 @@ namespace OfflineEngine
             OfflineTurnMechanics.AfterPlay(gs, p, card, s.Players);
             // ENG-124: only an action still in play goes to the discard pile; one that moved itself (Zaria's Poison and Paint Bucket
             // return to the hand, Mine Cart goes to the opponent's hand) stays where its effect put it, as FinishCustomAction does.
-            if (card.HasSubtype(CardSubtype.Spell) && !pendingCustomActions.Contains(card) && card.CurrentGameZoneType == GameZoneType.Board) ActionToCemetery(gs, card);
-            OfflineBetrayRestoration.AfterPlay(s, t, card, fromBetray);
+            ServerCard discarded = card;
+            if (card.HasSubtype(CardSubtype.Spell) && !pendingCustomActions.Contains(card) && card.CurrentGameZoneType == GameZoneType.Board) discarded = ActionToCemetery(gs, card);
+            OfflineBetrayRestoration.AfterPlay(s, t, discarded, fromBetray, betrayInHand);
             s.AddBonusMilliseconds(Simulation.BonusTimeForCardPlayMilliseconds);
             return Simulation.DecisionStatus.Processing;
         }
@@ -470,8 +504,20 @@ namespace OfflineEngine
             return Simulation.DecisionStatus.Complete;
         }
 
+        // ENG-150: the after-use trigger is raised in the next stage, once the ability's own queued effects have resolved. Trigger
+        // requirements are tested when the event is raised, so raised at once Dark Rift's "has dealt 5 damage" read the count
+        // before its fifth damage was added, and it never summoned the Storm Atronach.
+        public static bool AfterUseWaits = true;
+        private static ServerCard afterUsePending;
         public static Simulation.DecisionStatus ProcessActivate(Simulation s, TurnState t, Decision d)
         {
+            if (AfterUseWaits && t.CurrentSequence.Stage == 1)
+            {
+                ServerCard used = Card(s, d.ActorCardNetUid);
+                afterUsePending = null;
+                if (used != null) ServerEffectUtilities.TriggerEffectEvent(State(s, t), new ServerEffectUtilities.TriggerEvent(EffectTriggerType.AfterActivatedAbility, used, s.Players));
+                return Simulation.DecisionStatus.Processing;
+            }
             if (t.CurrentSequence.Stage != 0) return Simulation.DecisionStatus.Complete;
             ServerCard card = Card(s, d.ActorCardNetUid);
             if (card == null || card.OwnerNetId != s.Players[t.ActivePlayerIndex].NetId || !PlayCardHandler.ActivateCardIsValid(s, s.Players[t.ActivePlayerIndex], d)) return Simulation.DecisionStatus.Error;
@@ -507,47 +553,20 @@ namespace OfflineEngine
             // the use is counted (inside the still open activation event, as the original server's LogFullCardRefresh).
             HistoryLoggingUtilities.LogFullCardRefresh(s.HistoryLog, s.CardCatalog, card, true);
             s.Players[t.ActivePlayerIndex].TookAction = true;
-            ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.AfterActivatedAbility, card, s.Players));
+            if (!AfterUseWaits) ServerEffectUtilities.TriggerEffectEvent(gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.AfterActivatedAbility, card, s.Players));
+            else afterUsePending = card;   // a support spent by this use stays until its after-use step (Skyforge, Dark Rift)
             return Simulation.DecisionStatus.Processing;
         }
 
         public static Simulation.DecisionStatus ProcessBetray(Simulation s, TurnState t, Decision d)
         { return OfflineBetrayRestoration.ProcessBetray(s, t, d); }
 
-        // ENG-145 safeguard (cause not found): the client never offers Covenant Oathman's "give an item in your hand +2/+2"
-        // choice (its card keeps animating, and BoardInputController only forces targeting for a card that is not animating), so
-        // the match waited forever. For the player, the server picks the item itself: the most expensive item in the hand (the
-        // first offered on a tie). The AI chooses as before.
-        public static bool ChooseHandItemForPlayer = true;   // false only in the test that shows the old shape
-        private const int CovenantOathman = 2116050591;
-        public static Decision OathmanHandChoice(Simulation s, CardCommandList commands)
-        {
-            if (commands == null || commands.ValidCommands.Count != 1) return null;
-            CardCommandState c = commands.ValidCommands[0];
-            if ((c.ValidCardCommandMask & (int)CardCommand.ChooseTarget) == 0 || c.PlayTargets.Count == 0) return null;
-            ServerCard source = Card(s, c.CardNetUid);
-            if (source == null || source.CardId != CovenantOathman) return null;
-            ServerCard best = null;
-            foreach (int id in c.PlayTargets)
-            {
-                ServerCard target = Card(s, id);
-                if (target == null || target.CurrentGameZoneType != GameZoneType.Hand) return null;   // only a choice made in the hand
-                if (best == null || target.QueryAttribute(AttributeType.ManaCost).Value > best.QueryAttribute(AttributeType.ManaCost).Value) best = target;
-            }
-            return NewDecision(commands, c, CcgRpc.DecisionType.Play, best.NetUid.Id);
-        }
-
         public static void GetPlayerDecision(Simulation s, TurnState t)
         {
             if (t.CurrentCommandItem == null || t.CurrentCommandItem.CommandList == null) return;
             PlayerState p = s.Players[t.ActivePlayerIndex];
             Decision decision;
-            if (p.IsHuman && ChooseHandItemForPlayer)
-            {
-                decision = OathmanHandChoice(s, t.CurrentCommandItem.CommandList);   // ENG-145 safeguard
-                if (decision == null) { PlayerServiceClient client = s.PlayerServiceClients[t.ActivePlayerIndex]; decision = client == null ? null : client.PopNextDecision(); }
-            }
-            else if (p.IsHuman || s._disableAiDecisions)
+            if (p.IsHuman || s._disableAiDecisions)
             {
                 PlayerServiceClient client = s.PlayerServiceClients[t.ActivePlayerIndex];
                 decision = client == null ? null : client.PopNextDecision();
@@ -775,7 +794,7 @@ namespace OfflineEngine
             // ENG-146: a support out of uses waits for the ordinary death step, so its own after-use trigger runs first (Skyforge's
             // third use turns it into Underforge; ENG-28's early removal took it off the board before that, since 1.0.10).
             List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return !card.HasSubtype(CardSubtype.Avatar)
-                && !(SupportsWait && card.HasSubtype(CardSubtype.Support)) && card.ShouldBeDiscarded(s.CardCatalog); });
+                && !(SupportsWait && card.HasSubtype(CardSubtype.Support)) && card != afterUsePending && card.ShouldBeDiscarded(s.CardCatalog); });
             if (dead.Count > 0) DiscardCards(State(s, s._turnStateStack.Peek()), dead, -1, false);
             return dead.Count > 0;
         }
@@ -785,7 +804,7 @@ namespace OfflineEngine
             if (s._turnStateStack.Count == 0) return;
             // Continuous card auras are recomputed before deaths are gathered, so removing an aura's health can kill.
             OfflineAuraRestoration.Apply(State(s, s._turnStateStack.Peek()), s.Players[s._turnStateStack.Peek().ActivePlayerIndex]);   // ENG-106 family: refresh inside an event
-            List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return card.ShouldBeDiscarded(s.CardCatalog); });
+            List<ServerCard> dead = s.CardCatalog.GatherCardList(delegate(ServerCard card) { return card != afterUsePending && card.ShouldBeDiscarded(s.CardCatalog); });
             if (dead.Count == 0) return;
             // ENG-139 (ENG-106 family): this engine tick runs with no history event open, and HistoryLog.AddInstant drops an instant
             // written then, so the discard's items (an item whose wielder left, a creature dying here) never reached the client.

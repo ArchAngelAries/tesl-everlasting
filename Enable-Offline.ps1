@@ -11,6 +11,7 @@ foreach ($pair in @(@('TESL.Offline.Access.dll', 'BepInEx/patchers/TESLOffline')
     Remove-Item -LiteralPath (Join-Path $dir ($pair[0] + '.disabled')) -ErrorAction SilentlyContinue
     Write-Output "Enabled $($pair[1])/$($pair[0])"
 }
+Copy-TeslPluginData $gameRoot; Write-Output 'Enabled BepInEx/plugins/TESLOffline/data'   # ENG-152
 $marker = Join-Path $gameRoot '.offline-user-data/engine-enabled'
 New-Item -ItemType Directory -Path (Split-Path $marker) -Force | Out-Null
-Set-Content -LiteralPath $marker -Value 'The owner keeps the offline engine on for normal launches (Enable-Offline.ps1).' -Encoding utf8
+Set-Content -LiteralPath $marker -Value 'The offline engine stays on for normal launches (Enable-Offline.ps1).' -Encoding utf8

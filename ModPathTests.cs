@@ -355,6 +355,27 @@ namespace OfflineEngine
                 }
             });
 
+            test("eng151-mod-card-without-art-gets-a-blank-picture", delegate {
+                // A card path with no art file is served a blank picture (old shape: the load fell through to the original
+                // catalog and the client kept another card's picture); a path with art is untouched.
+                HashSet<string> none = (HashSet<string>)AccessTools.Field(typeof(OfflineMods), "noArtCards").GetValue(null);
+                string path = OfflineMods.ImagePrefix + "eng151-test/no-art-card";
+                none.Add(path);
+                bool saved = OfflineMods.BlankForNoArt;
+                try
+                {
+                    AssetBundles.AssetBundleLoadAssetOperation op = null;
+                    OfflineMods.BlankForNoArt = false;
+                    Require(OfflineMods.LoadAssetPrefix(path, typeof(Sprite), ref op), "Old shape: the load was already answered.");
+                    OfflineMods.BlankForNoArt = true; op = null;
+                    Require(!OfflineMods.LoadAssetPrefix(path, typeof(Sprite), ref op) && op != null && op.GetAsset<Sprite>() == OfflineMods.BlankCardSprite(), "No blank sprite served.");
+                    op = null;
+                    Require(!OfflineMods.LoadAssetPrefix(path, typeof(Texture2D), ref op) && op != null && op.GetAsset<Texture2D>() == OfflineMods.BlankCardSprite().texture, "No blank texture served.");
+                    Require(OfflineMods.IsBlankCardArt(path) && !OfflineMods.IsBlankCardArt(OfflineMods.ImagePrefix + "eng151-test/other"), "Blank art marking wrong.");
+                }
+                finally { OfflineMods.BlankForNoArt = saved; none.Remove(path); }
+            });
+
             test("mod-paths-card-back-store", delegate {
                 Setup(output);
                 Put("cardbacks/ok.png");

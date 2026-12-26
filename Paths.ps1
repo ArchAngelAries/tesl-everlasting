@@ -28,6 +28,19 @@ function Set-TeslDevPointer {
     [IO.File]::WriteAllText((Join-Path $dir 'dev-root.txt'), $PSScriptRoot)
 }
 
+# ENG-152: a main-game deploy puts this checkout's data/ beside the plugin (BepInEx/plugins/TESLOffline/data), as a player's
+# install has it, so a game started from Steam finds its data without the dev-root pointer (that pointer can be missing, or
+# written only where the game never reads it). The folder is mirrored: files gone from data/ are removed there too.
+function Copy-TeslPluginData([string]$gameRoot) {
+    $from = Join-Path $PSScriptRoot 'data'
+    $to = Join-Path $gameRoot 'BepInEx/plugins/TESLOffline/data'
+    if (!(Test-Path -LiteralPath (Join-Path $from 'original-rules'))) { throw "Copy-TeslPluginData: $from has no original-rules." }
+    New-Item -ItemType Directory -Path $to -Force | Out-Null
+    & robocopy.exe $from $to /MIR /NJH /NJS /NFL /NDL /NP /R:1 /W:1 | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copy-TeslPluginData: robocopy failed ($LASTEXITCODE) copying $from to $to." }
+    $global:LASTEXITCODE = 0
+}
+
 # ---- Parallel game instances (TESL_INSTANCE) ----------------------------------------------------------------------
 # Unset: the main game, outputs in this checkout, match port 4001 (as before). TESL_INSTANCE=<name>: another full copy of
 # the game (TESL_GAME_ROOT, default <TESL-Dev>\test-installs\dev-instance-<name>) with its own outputs in

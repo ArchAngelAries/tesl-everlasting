@@ -7,7 +7,7 @@ using SPTESL;
 namespace OfflineEngine
 {
     // ENG-76: Altar of Spellmaking and Siege of Stros M'Kai make a player play a card from the deck. The window offers only
-    // "play". A card that can't be played goes to its owner's hand (owner's decision, part C1). Version 3 requires each forced
+    // "play". A card that can't be played goes to its owner's hand (design decision, part C1). Version 3 requires each forced
     // card's exact final place, so a playable card that wrongly goes to the hand fails. It also requires that the match goes
     // on and every history event is closed. What happened to each card is written to forced-play-cases.tsv.
     public static class ForcedPlayTests
@@ -17,7 +17,7 @@ namespace OfflineEngine
 
         private sealed class Case { public string Name; public int Card, Fill; public bool Creatures, FullSupports, FullLanes, Unplayable, Indestructible, FullHand; public int OverLimit; }
 
-        // Must match RuneProphecyRestoration.ForcedCardGoesOverHandLimit. Owner's decision C1, head's answer 2026-11-30: with a
+        // Must match RuneProphecyRestoration.ForcedCardGoesOverHandLimit. Design decision C1: with a
         // full hand, the card is kept over the limit, as the game's own Prophecy "keep" does.
         private const bool OverHandLimit = true;
 

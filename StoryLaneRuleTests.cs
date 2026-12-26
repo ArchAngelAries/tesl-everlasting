@@ -120,6 +120,30 @@ namespace OfflineEngine
                 }
                 Require(hashes.Count == 1, "Zoo wrote " + hashes.Count + " transform item(s).");
                 Require(hashes[0] == StoryLaneRules.ZooFx, "The transform item carries asset " + hashes[0] + ", not the Zoo effect " + StoryLaneRules.ZooFx + " (" + GameManager.Instance.Config.CardFxDefinitionLookups[StoryLaneRules.ZooFx] + ")."); });
+            // ENG-128: the Animal a creature becomes in the Zoo lane runs its own Summon, as in the original (recording T8cdPm4_pg0,
+            // 2018, 11:28-11:40: Merchant's Camel's choice opens after Abecean Navigator is played there). Afflicted Alit: 2 to each player.
+            Lane(config, test, "eng128-zoo-animal-runs-its-summon", CardLaneType.Zoo, delegate(EngineTests.Fixture f) {
+                const int AfflictedAlit = 157797006;
+                foreach (bool fix in new bool[] { false, true })
+                {
+                    bool saved = StoryLaneRules.ZooAnimalSummons; StoryLaneRules.ZooAnimalSummons = fix;
+                    int[] pool = StoryLaneRules.SwapZooAnimals(new int[] { AfflictedAlit });
+                    try
+                    {
+                        int one = f.AvatarOne.CurrentHealth, two = f.AvatarTwo.CurrentHealth;
+                        ServerCard card = f.CreateId(ForswornGuide, GameZoneName.CreatureBoard, 0, f.One);
+                        ServerEffectUtilities.TriggerEffectEvent(f.State, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.WhenCardEntersBoard, card, f.Players));
+                        f.DrainTriggers();
+                        List<ServerCard> alits = f.Catalog.GatherCardsInZone(delegate(ServerCard x) { return x.CardId == AfflictedAlit && x.CurrentLaneIndex == 0; }, f.One.NetId, GameZoneName.CreatureBoard);
+                        Require(card.CurrentGameZoneName != GameZoneName.CreatureBoard && alits.Count == 1, "Zoo did not turn the creature into the Animal (" + alits.Count + " Alits).");
+                        f.Catalog.GatherCardsInZone(delegate(ServerCard x) { return true; }, f.One.NetId, GameZoneName.CreatureBoard).ForEach(delegate(ServerCard x) { ServerCardCatalog.MoveToPurgatory(f.State, x); });
+                        int lost = one - f.AvatarOne.CurrentHealth, lostTwo = two - f.AvatarTwo.CurrentHealth;
+                        if (!fix) Require(lost == 0 && lostTwo == 0, "Old shape: the Animal's Summon already ran; the test no longer shows the bug.");
+                        else Require(lost == 2 && lostTwo == 2, "The Animal's Summon did not run once: players lost " + lost + " and " + lostTwo + ".");
+                    }
+                    finally { StoryLaneRules.ZooAnimalSummons = saved; StoryLaneRules.SwapZooAnimals(pool); }
+                }
+            });
             Lane(config, test, "story-lane-torment-damages-summoned-creature", CardLaneType.Torment, delegate(EngineTests.Fixture f) {
                 ServerCard crab = Enter(f, f.One, 0);
                 Require(crab.CurrentHealth == crab.QueryAttribute(AttributeType.MaxHealth).Value - 1, "Torment did not deal 1 damage."); });

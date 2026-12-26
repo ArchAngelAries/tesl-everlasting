@@ -16,9 +16,9 @@
 
 TESL: Everlasting loads through [BepInEx](https://github.com/BepInEx/BepInEx) 5.4.23 (x86, because the game is 32-bit).
 
-- **Your game folder has no `BepInEx` folder:** download **`TESL-Everlasting-1.0.12-with-BepInEx.zip`**. It includes the official,
+- **Your game folder has no `BepInEx` folder:** download **`TESL-Everlasting-1.0.13-with-BepInEx.zip`**. It includes the official,
   unmodified BepInEx 5.4.23 x86.
-- **Your game folder already has `BepInEx` and `winhttp.dll`** (TESL-Reborn installs them): download **`TESL-Everlasting-1.0.12.zip`**
+- **Your game folder already has `BepInEx` and `winhttp.dll`** (TESL-Reborn installs them): download **`TESL-Everlasting-1.0.13.zip`**
   (plugin only), so you don't replace Reborn's copy.
   This download still has a `BepInEx` folder: it holds only Everlasting's own files (`BepInEx/plugins/TESLOffline` and
   `BepInEx/patchers/TESLOffline`), which unpack beside your existing BepInEx without replacing it.
@@ -42,8 +42,8 @@ the plugin-only download.
 
 1. Double-click **`Play TESL Everlasting.cmd`** in the game folder (it always starts offline), or start the game the
    usual way.
-2. A new offline profile starts like the original game did: the tutorial battles of *The Forgotten Hero*, then you choose
-   your name. Your name and avatar can be changed later on **Profile > Overview** (click the name).
+2. A new offline profile asks whether you want to play the tutorial battles of *The Forgotten Hero*. Then you choose your
+   name. Your name and avatar can be changed later on **Profile > Overview** (click the name).
 3. Everything is unlocked the way the original game unlocked it: by playing. If you'd rather have everything now, use the
    F10 cheats (offline only).
 

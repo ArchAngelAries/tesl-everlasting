@@ -6,6 +6,7 @@ using System.Reflection.Emit;
 using System.Threading;
 using CcgRpc;
 using HarmonyLib;
+using Pixelplacement;
 using SPTESL;
 using SparkleServices;
 using UnityEngine;
@@ -447,7 +448,7 @@ namespace OfflineEngine
                     // The client copies RetryInfo into LastRetryMatchRequestData; its end-of-match flow (ranked result,
                     // quickplay retry) reads the mode/type it asked for, not the server's internal practice mapping.
                     user.RetryInfo = new RetryInfo { MatchMode = (int)request.matchMode, MatchType = (int)request.matchType,
-                        AiDifficulty = (int)request.aiDifficulty, PlayerDeckId = request.deckId, ArenaMatchOrderIndex = request.arenaMatchOrderIndex };
+                        AiDifficulty = (int)request.aiDifficulty, PlayerDeckId = request.deckId, ArenaMatchOrderIndex = request.arenaMatchOrderIndex, CampaignMatchInfo = RetryBattle(request) };
                 }
                 else
                 {
@@ -541,6 +542,41 @@ namespace OfflineEngine
             string text = "No match port could be opened on 127.0.0.1 (" + preferred + "-" + (preferred + tries - 1) + (anyPort ? ", nor one the system assigns" : "") + "): " + (last ?? "no port in range");
             Debug.LogError("OFFLINE NATIVE MATCH: " + text);
             throw new InvalidOperationException(text);
+        }
+
+        // The client clears its retry data at each connection and keeps only what the server sends back, so a story battle's or
+        // puzzle's Retry needs its battle data (ENG-90). On receiving it, the client also looks the event up, and an event it can't
+        // find would clear the story it returns to. So the data is sent only when the same lookup finds the event.
+        // ENG-90: Retry's OK sets the client's retry flag even when the match is already won (OptionsController), and the results
+        // state checks that flag before the rewards (EndGameState), so a Retry pressed as the battle was won started it again and
+        // the story could skip that win's ending (StoryState shows it only when the last match was a win). A won match keeps its
+        // result: the flag is cleared when the results state opens after a win, so the normal results and ending follow. True
+        // when a Retry was dropped.
+        public static bool KeepWinOverRetry()
+        {
+            SettingsManager settings = Singleton<SettingsManager>.Instance;
+            if (settings == null || settings.LastRetryMatchRequestData == null || !settings.LastRetryMatchRequestData.IsRetryRequested) return false;
+            if (settings.GameCompletionType != SettingsData.EndGameType.Win) return false;
+            settings.LastRetryMatchRequestData.IsRetryRequested = false;
+            Debug.Log("OFFLINE NATIVE MATCH: Retry ignored, the match was already won.");
+            return true;
+        }
+
+        internal static CampaignMatchInfo RetryBattle(Matching.ClientMatchRequest request)
+        {
+            Matching.ICampaignMatchDesc battle = request.campaignData;
+            if (request.matchMode != Matching.IMatchMode.Campaign || battle == null || string.IsNullOrEmpty(battle.scenarioName)) return null;
+            // ENG-93: the three onboarding battles keep today's Retry (no battle data): one client crash after a retried onboarding win
+            // was seen and its cause is unknown.
+            foreach (TutorialScenarioRules.Chapter ch in TutorialScenarioRules.Chapters) if (ch.Name == battle.scenarioName) return null;
+            int found = UniqueResourceId.GetInvalid().Id;
+            string problem = "the client can't find the event";
+            try { found = CampaignService.GetMatchCampaignDesc(battle.chapterEventId, battle.isMastery).ChapterEventId; }
+            catch (Exception e) { problem = "looking the event up failed: " + e.GetType().Name + ": " + e.Message; }
+            if (found == battle.chapterEventId && found != UniqueResourceId.GetInvalid().Id)
+                return new CampaignMatchInfo { ChapterEventId = battle.chapterEventId, IsMastery = battle.isMastery, ScenarioName = battle.scenarioName, IntroChoice = (int)battle.introChoice };
+            Debug.LogWarning("OFFLINE NATIVE MATCH: Retry won't work in " + battle.scenarioName + " (event " + battle.chapterEventId + "): " + problem + ".");
+            return null;
         }
 
         // A practice-eligible installed AI deck (CustomDeck.AvailableInPractice), chosen at random.

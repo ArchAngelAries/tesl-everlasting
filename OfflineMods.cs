@@ -88,6 +88,10 @@ namespace OfflineEngine
 
         private static readonly Dictionary<string, string> texts = new Dictionary<string, string>();
         private static readonly Dictionary<string, string> artFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // ENG-151: mod cards made without art. Their picture path has no file, the load fell through to the original catalog and
+        // failed, and the client kept the picture its reused card view showed last (another card's art). They get a blank picture.
+        private static readonly HashSet<string> noArtCards = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public static bool BlankForNoArt = true;
         private static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
         // Replacement sprite shape per asset path: pixels-per-unit, pivot x/y, border left/bottom/right/top (new pixels).
@@ -242,8 +246,10 @@ namespace OfflineEngine
                     string art = OfflineModPaths.Join(dir, Path.Combine(dir, "art"), slug + ".png", id, "card " + slug + " art", Problems) ?? "";
                     if (string.IsNullOrEmpty(card.Image) || !card.Image.StartsWith(ImagePrefix, StringComparison.OrdinalIgnoreCase)) card.Image = ImagePrefix + id + "/" + slug;
                     Dictionary<string, fsData> raw = pre != null ? pre.Raw : fsJsonParser.Parse(cardJson).AsDictionary;
+                    if (!File.Exists(art)) noArtCards.Add(card.Image);
                     if (File.Exists(art))
                     {
+                        noArtCards.Remove(card.Image);
                         artFiles[card.Image] = art;
                         string premium = OfflinePremiumArt.Register(config, id, dir, card, art, raw);   // FRG-17: its premium look
                         if (premium != null) Problems.Add(id + "/cards/" + Path.GetFileName(file) + ": " + premium);
@@ -694,6 +700,11 @@ namespace OfflineEngine
                 __result = new AssetBundleLoadAssetOperationSimulation(DefaultSetIconSprite());
                 return false;
             }
+            if (BlankForNoArt && !string.IsNullOrEmpty(path) && type != null && noArtCards.Contains(path) && !artFiles.ContainsKey(path))
+            {
+                if (typeof(Sprite).IsAssignableFrom(type)) { __result = new AssetBundleLoadAssetOperationSimulation(BlankCardSprite()); return false; }
+                if (typeof(Texture).IsAssignableFrom(type)) { __result = new AssetBundleLoadAssetOperationSimulation(BlankCardSprite().texture); return false; }
+            }
             if (string.IsNullOrEmpty(path) || type == null || !artFiles.TryGetValue(path, out file)) return true;
             if (!typeof(Texture).IsAssignableFrom(type) && !typeof(Sprite).IsAssignableFrom(type)) return true;
             UnityEngine.Object asset = typeof(Sprite).IsAssignableFrom(type) ? (UnityEngine.Object)SpriteFor(path, file) : TextureFor(path, file);
@@ -704,6 +715,21 @@ namespace OfflineEngine
         // The default mod-set badge, drawn once: a light ring around a four-pointed star on transparency, in the flat light
         // glyph style of the original set icons (no generated art).
         private static Sprite defaultSetIcon;
+        public static bool IsBlankCardArt(string imagePath) { return imagePath != null && noArtCards.Contains(imagePath) && !artFiles.ContainsKey(imagePath); }
+        private static Sprite blankCard;
+        public static Sprite BlankCardSprite()
+        {
+            if (blankCard != null) return blankCard;
+            const int n = 8;
+            Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            tex.name = "everlasting-card-art-blank"; tex.wrapMode = TextureWrapMode.Clamp;
+            Color32[] px = new Color32[n * n];
+            for (int i = 0; i < px.Length; i++) px[i] = new Color32(28, 28, 30, 255);
+            tex.SetPixels32(px); tex.Apply(false, false);
+            blankCard = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+            return blankCard;
+        }
+
         public static Sprite DefaultSetIconSprite()
         {
             if (defaultSetIcon != null) return defaultSetIcon;

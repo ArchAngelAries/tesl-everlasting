@@ -42,9 +42,12 @@ namespace OfflineEngine
 
         // Called at the end of a resolved native play.
         public static void AfterPlay(Simulation s, TurnState t, ServerCard card, bool fromBetrayZone)
+        { AfterPlay(s, t, card, fromBetrayZone, false); }
+
+        public static void AfterPlay(Simulation s, TurnState t, ServerCard card, bool fromBetrayZone, bool hadBetrayInHand)
         {
             if (fromBetrayZone) { pending.Remove(s); return; }
-            if (t.Phase != TurnPhase.PlayCards || !card.HasSubtype(CardSubtype.Spell) || card.QueryAttribute(AttributeType.Betray).Value <= 0) return;
+            if (t.Phase != TurnPhase.PlayCards || !card.HasSubtype(CardSubtype.Spell) || (card.QueryAttribute(AttributeType.Betray).Value <= 0 && !hadBetrayInHand)) return;
             if (Sacrifices(s, s.Players[t.ActivePlayerIndex]).Count == 0) return;
             pending[s] = new Pending { Action = card };
         }

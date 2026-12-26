@@ -62,7 +62,6 @@ namespace OfflineEngine
         // Listed cards the AI still does not play blind on this board, and why (each reason is checked, not assumed).
         private static readonly Dictionary<int, string> NotBlind = new Dictionary<int, string> {
             { -1982709704, "no play command" },   // Daring Heist: no native play command on this board
-            { -1156862687, "SafeCard refuses" },  // Rising of Bones (one of the 8 SafeCard refusals; stays refused)
             { -1536671454, "cost 0" },            // Vvardvark Experiment: blind play spends magicka that would go unspent; cost 0 is left out
             { -1061627124, "cost 0" },            // Daggers in the Dark
             { -88667885, "cost 0" },              // Vision of the Tenth Eye

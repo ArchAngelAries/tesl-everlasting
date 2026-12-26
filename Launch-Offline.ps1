@@ -6,6 +6,7 @@ $exe = Join-Path $gameRoot 'The Elder Scrolls Legends.exe'
 foreach ($relative in @('BepInEx/patchers/TESLOffline','BepInEx/plugins/TESLOffline')) { New-Item -ItemType Directory -Path (Join-Path $gameRoot $relative) -Force | Out-Null }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build/TESL.Offline.Access.dll') -Destination (Join-Path $gameRoot 'BepInEx/patchers/TESLOffline/TESL.Offline.Access.dll')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build/TESL.Offline.Engine.dll') -Destination (Join-Path $gameRoot 'BepInEx/plugins/TESLOffline/TESL.Offline.Engine.dll')
+Copy-TeslPluginData $gameRoot   # ENG-152
 $logPath = Join-Path $PSScriptRoot 'offline-play-unity.log'
 $bepLog = Join-Path $gameRoot 'BepInEx/LogOutput.log'
 $offset = if (Test-Path -LiteralPath $bepLog) { (Get-Item -LiteralPath $bepLog).Length } else { 0 }

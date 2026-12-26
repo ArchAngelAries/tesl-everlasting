@@ -4,8 +4,8 @@
 
 **The Elder Scrolls: Legends, playable again.** TESL: Everlasting brings back the whole game in a complete, end-to-end
 offline mode on your own PC: the stories, puzzles, arenas, casual and ranked play against the AI, quests, rewards,
-levels, titles, the store and pack opening. Every one of the game's 1,718 cards plays with its full rules. No server, no
-account, no internet.
+levels, titles, the store and pack opening. Every one of the game's 1,718 cards is playable. No server, no account, no
+internet.
 
 It replaces the closed online services with a small local service that runs inside the game, plus a rules engine that
 plays every match on your PC. The original game does the rest, with its own menus, animations, art, music and voices.
@@ -23,14 +23,14 @@ to their owners.
 - The original first run: the tutorial battles, name entry, then the main menu.
 - **Stories:** The Forgotten Hero, The Dark Brotherhood, Clockwork City and Isle of Madness, at Normal and Master
   difficulty, with their special lanes, scripted battles, dialogue, maps, choices and rewards.
-- **Puzzles** with their original setups.
+- **Puzzles:** all 51 puzzles. A few can't be solved yet because of known bugs, and fixes are on the way.
 - **Practice, Casual and Ranked** against the AI (ladder, Serpent rank, seasons, monthly reward cards), **Solo Arena**
   and **Versus Arena**.
-- An AI opponent that plays real decks and emotes with a personality of its own.
+- An AI opponent with decks built for each opponent, and emotes with a personality of its own.
 
 **Cards**
-- **All 1,718 cards play with their full rules,** including Prophecy, runes, lanes, Betray, Exalt, Consume, Plot,
-  Assemble, Mobilize, Invade, Treasure Hunt, Slay, double cards and linked cards.
+- **All 1,718 cards are playable,** including Prophecy, runes, lanes, Betray, Exalt, Consume, Plot, Assemble, Mobilize,
+  Invade, Treasure Hunt, Slay, double cards and linked cards. Some still have bugs, and player reports help find them.
 - Card crafting and free deck building (optional, offline).
 
 **Rewards and progression**
@@ -89,12 +89,12 @@ More in [docs/screenshots](docs/screenshots).
 
 1. Back up the `.offline-user-data` folder in your game folder, if it exists.
 2. Find your game folder (Steam: right-click the game > Manage > Browse local files).
-3. Download **TESL-Everlasting-1.0.12-with-BepInEx.zip** if the game folder has no `BepInEx` folder yet, or
-   **TESL-Everlasting-1.0.12.zip** (plugin only) if it does.
+3. Download **TESL-Everlasting-1.0.13-with-BepInEx.zip** if the game folder has no `BepInEx` folder yet, or
+   **TESL-Everlasting-1.0.13.zip** (plugin only) if it does.
 4. Extract the zip into the game folder, next to `The Elder Scrolls Legends.exe`. Install it by hand; mod managers such as
    Vortex don't support this game.
-5. Double-click **Play TESL Everlasting.cmd** in the game folder (or start the game as usual). A new profile begins with
-   the tutorial.
+5. Double-click **Play TESL Everlasting.cmd** in the game folder (or start the game as usual). A new profile asks
+   whether you want to play the tutorial.
 6. Press **F10** in the game for options.
 
 **Uninstall:** delete `BepInEx\plugins\TESLOffline` and `BepInEx\patchers\TESLOffline` (and `Play TESL Everlasting.cmd`).

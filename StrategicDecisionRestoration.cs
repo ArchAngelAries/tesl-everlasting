@@ -147,7 +147,9 @@ namespace OfflineEngine
             }
             int level = self.GetActionLevel(actor.CardId);
             PlayCardAbility ability = card.ActionPlayInformation.Count > level ? card.ActionPlayInformation[level] : null;
-            if (ability != null && ability.CustomUiType != CustomCardUiType.None) return;
+            // AI milestone 1: an action with its own choice window is scored by what the window gives, from public information only.
+            double choice = 0;
+            if (ability != null && ability.CustomUiType != CustomCardUiType.None && !ChoiceValue(sim, actor, self, ability.CustomUiType, out choice)) return;
             List<int> targets = new List<int>(command.PlayTargets);
             if (targets.Count == 0) targets.Add(0);
             List<BoardLaneTarget> laneTargets = new List<BoardLaneTarget>(command.LaneTargets);
@@ -206,6 +208,8 @@ namespace OfflineEngine
                                 double score = actor.HasSubtype(CardSubtype.Creature) ? CardValue(actor) + 8 + LaneTempo(sim, actor, self, enemy, lane) + GuardThreat(sim, actor, enemy, lane)
                                     : card.Definition == "Support" ? SupportValue(actor) : 0;
                                 if (ability != null) score += ScorePlayed(sim, actor, target, self, enemy, ability.EffectGroup, Lane(self, enemy, laneTarget));
+                                score += choice;
+                                score -= HandLoss(sim, actor, card, self, ability);
                                 if (card.TriggeredEffects != null)
                                     foreach (TriggeredEffect trigger in card.TriggeredEffects)
                                         if (trigger.TriggerType == EffectTriggerType.Summon && trigger.CustomUiType == CustomCardUiType.None)
@@ -289,14 +293,121 @@ namespace OfflineEngine
             return null;
         }
 
+        // AI milestone 1: the value of an action's own choice window, from public information; false when it offers nothing useful.
+        //  TargetCemetery (summon or draw a creature from your discard pile): a card gained (8) plus the best creature there.
+        //  DrawOneOpponent (look at three, draw two, the opponent gets one): one card net (8), with room in hand.
+        //  DiscardViewZone and other look-at-your-deck windows: a small positive value (1) for what the card itself shows.
+        private static bool ChoiceValue(Simulation sim, ServerCard actor, PlayerState self, CustomCardUiType ui, out double value)
+        {
+            value = 0;
+            if (ui == CustomCardUiType.TargetCemetery)
+            {
+                double best = -1;
+                foreach (ServerCard dead in sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return c.HasSubtype(CardSubtype.Creature); }, self.NetId, GameZoneName.Cemetery))
+                    best = Math.Max(best, CardValue(dead));
+                if (best < 0) return false;
+                value = 8 + best;
+                return true;
+            }
+            if (ui == CustomCardUiType.DrawOneOpponent)
+            {
+                int hand = sim.CardCatalog.FindCardCount(GameZoneName.Hand, self.NetId) - 1;
+                if (hand >= self.FindHandSize() || sim.CardCatalog.FindCardCountInDeck(self.NetId) == 0) return false;
+                value = 8;
+                return true;
+            }
+            if (sim.CardCatalog.FindCardCountInDeck(self.NetId) == 0) return false;
+            value = 1;
+            return true;
+        }
+
+        // AI milestone 1 round 2: a card whose own effect discards the AI's hand (Hit and Run at the end of the turn, Sharp-Eyed Ashkhan's
+        // Plot when a card was already played this turn) costs the cards it loses, 8 each, the value of a card drawn (DrawScore).
+        //  At once: the other cards held, less the cards the same effect draws right after.
+        //  At the end of the turn: the other cards held, and the cards this play draws beyond what the magicka left can pay for at the
+        //  average cost of the AI's own remaining deck (its own deck list, not the order or the next card).
+        private static double HandLoss(Simulation sim, ServerCard actor, Card card, PlayerState self, PlayCardAbility ability)
+        {
+            bool later = false;
+            EffectGroup found = null;
+            if (ability != null && DiscardsOwnHand(ability.EffectGroup, 0, ref later)) found = ability.EffectGroup;
+            if (found == null && card.TriggeredEffects != null)
+                foreach (TriggeredEffect trigger in card.TriggeredEffects)
+                    if ((trigger.TriggerType == EffectTriggerType.Summon || (trigger.TriggerType == EffectTriggerType.Plot && self.NumCardsPlayedThisTurn > 0))
+                        && DiscardsOwnHand(trigger.EffectGroup, 0, ref later)) { found = trigger.EffectGroup; break; }
+            if (found == null) return 0;
+            int held = sim.CardCatalog.FindCardCount(GameZoneName.Hand, self.NetId) - (actor.CurrentGameZoneName == GameZoneName.Hand ? 1 : 0);
+            int draws = OwnDraws(found);
+            if (!later) return 8 * Math.Max(0, held - draws);
+            int drawn = Math.Max(0, Math.Min(draws, Math.Min(self.FindHandSize() - held, sim.CardCatalog.FindCardCountInDeck(self.NetId))));
+            int left = self.QueryAttribute(AttributeType.Mana).Value - Math.Max(0, actor.QueryAttribute(AttributeType.ManaCost).Value);
+            List<ServerCard> deck = sim.CardCatalog.GatherCardsInZone(delegate(ServerCard c) { return true; }, self.NetId, GameZoneName.Deck);
+            double cost = 0;
+            foreach (ServerCard c in deck) cost += Math.Max(0, c.QueryAttribute(AttributeType.ManaCost).Value);
+            double average = deck.Count == 0 ? 1 : Math.Max(1, cost / deck.Count);
+            int kept = Math.Min(drawn, (int)(Math.Max(0, left) / average));
+            return 8 * held + 8 * (drawn - kept);
+        }
+
+        // The player's own hand moved to the discard pile, or friendly cards in the hand destroyed, by this group or by a triggered
+        // effect it grants (an enchantment: then 'later' is set, the discard comes when that trigger fires).
+        private static bool DiscardsOwnHand(EffectGroup group, int depth, ref bool later)
+        {
+            if (group == null || depth > 3) return false;
+            foreach (Effect e in group.Effects)
+            {
+                foreach (PlayerEffectAction a in e.PlayerActions)
+                {
+                    PlayerActions.MoveCards move = a.Action as PlayerActions.MoveCards;
+                    if (move == null || move.FromZoneName != GameZoneName.Hand) continue;
+                    foreach (IPlayerConditionalExpression x in a.Selectors)
+                    {
+                        PlayerConditionals.PlayerRoleType r = x as PlayerConditionals.PlayerRoleType;
+                        if (r != null && r.Check == PlayerConditionals.PlayerRoleType.Requirement.Is && r.Role == PlayerRole.Self) { if (depth > 0) later = true; return true; }
+                    }
+                }
+                foreach (CardEffectAction a in e.CardActions)
+                {
+                    if (a.Action is CardActions.Destroy)
+                    {
+                        bool hand = false, friends = false;
+                        foreach (ICardConditionalExpression x in a.Selectors)
+                        {
+                            CardConditionals.Zone z = x as CardConditionals.Zone;
+                            if (z != null && z.Check == CardConditionals.Zone.Requirement.IsIn && GameZone.IsTypeInMask(GameZoneType.Hand, z.ZoneTypeMask)) hand = true;
+                            CardConditionals.Relationship r = x as CardConditionals.Relationship;
+                            if (r != null && r.Are == CardConditionals.Relationship.RelationshipType.Friends) friends = true;
+                        }
+                        if (hand && friends) { if (depth > 0) later = true; return true; }
+                    }
+                    SPTESL.Enchantment granted = a.Action is CardActions.Buff ? ((CardActions.Buff)a.Action).Enchantment
+                        : a.Action is CardActions.Debuff ? ((CardActions.Debuff)a.Action).Enchantment : null;
+                    if (granted != null && granted.GrantedEffects != null)
+                        foreach (TriggeredEffect t in granted.GrantedEffects) if (DiscardsOwnHand(t.EffectGroup, depth + 1, ref later)) return true;
+                }
+            }
+            return false;
+        }
+
+        private static int OwnDraws(EffectGroup group)
+        {
+            int n = 0;
+            foreach (Effect e in group.Effects)
+                foreach (PlayerEffectAction a in e.PlayerActions)
+                {
+                    PlayerActions.DrawCards d = a.Action as PlayerActions.DrawCards;
+                    if (d != null && d.DrawFrom == PlayerActions.DrawCards.DrawDeck.Self && d.NumCards.ValueMethod == ActionValueMethod.Constant) n += d.NumCards.ConstantValue;
+                }
+            return n;
+        }
+
         private static bool SafeCard(ServerCard actor, PlayerState self)
         {
             // User direction (2026-10-15): every item may be played (equip, or Mobilize to an empty lane).
-            if (actor.QueryAttribute(AttributeType.Betray).Value > 0) return false;
+            // AI milestone 1: Betray cards and cards with a choice window or a hidden target in a trigger are played too; their
+            // Betray offer is scored in Choose, a choice window gets the first offered option (OfflineConsumeChoices.Choose), and a
+            // target prompt is scored like any other.
             Card card = GameManager.Instance.GetCard(actor.CardId);
-            if (card != null && card.TriggeredEffects != null)
-                foreach (TriggeredEffect trigger in card.TriggeredEffects)
-                    if ((trigger.CustomUiType != CustomCardUiType.None && trigger.CustomUiType != CustomCardUiType.TargetCemetery && !ExaltOffer(trigger)) || trigger.SecretTarget) return false;
             return card != null && card.PlayRequirements != null && card.ActionPlayInformation != null
                 && (actor.CurrentGameZoneType == GameZoneType.Prophecy || actor.CurrentGameZoneType == GameZoneType.Betray
                     || actor.CanAffordCard(self.QueryAttribute(AttributeType.Mana).Value));
@@ -697,6 +808,10 @@ namespace OfflineEngine
                 // Almsivi) is read as the change from the target's visible power and current health, with the same weights as Add.
                 if (m.ModificationType == EnchantmentAttributeModificationType.Set && m.AttributeName == AttributeType.Attack) { attack += m.Value - Power(target); continue; }
                 if (m.ModificationType == EnchantmentAttributeModificationType.Set && m.AttributeName == AttributeType.MaxHealth) { health += m.Value - Math.Max(0, target.CurrentHealth); continue; }
+                // AI milestone 1 round 2: "multiply" (Dremora Markynaz doubles a creature's power and health) is read as the change from the
+                // target's visible power and current health, like "set"; before, it scored 0 and no target was chosen.
+                if (m.ModificationType == EnchantmentAttributeModificationType.Multiply && m.AttributeName == AttributeType.Attack) { attack += Power(target) * (m.Value - 1); continue; }
+                if (m.ModificationType == EnchantmentAttributeModificationType.Multiply && m.AttributeName == AttributeType.MaxHealth) { health += Math.Max(0, target.CurrentHealth) * (m.Value - 1); continue; }
                 if (m.ModificationType != EnchantmentAttributeModificationType.Add) return 0;
                 if (m.AttributeName == AttributeType.Attack) attack += m.Value;
                 else if (m.AttributeName == AttributeType.MaxHealth) health += m.Value;

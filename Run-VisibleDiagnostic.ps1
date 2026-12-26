@@ -9,6 +9,7 @@ $build = Join-Path $PSScriptRoot 'build'
 foreach ($relative in @('BepInEx/patchers/TESLOffline','BepInEx/plugins/TESLOffline')) { New-Item -ItemType Directory -Path (Join-Path $gameRoot $relative) -Force | Out-Null }
 Copy-Item -LiteralPath (Join-Path $build 'TESL.Offline.Access.dll') -Destination (Join-Path $gameRoot 'BepInEx/patchers/TESLOffline/TESL.Offline.Access.dll')
 Copy-Item -LiteralPath (Join-Path $build 'TESL.Offline.Engine.dll') -Destination (Join-Path $gameRoot 'BepInEx/plugins/TESLOffline/TESL.Offline.Engine.dll')
+Copy-TeslPluginData $gameRoot   # ENG-152
 $logPath = Join-Path $PSScriptRoot 'diagnostic-unity.log'
 $arguments = @('--tesl-offline-native','--tesl-offline-native-diagnostic','-screen-fullscreen','0','-screen-width',"$Width",'-screen-height',"$Height",'-logFile',('"' + $logPath + '"'))
 if ($Menu) { $arguments = @('--tesl-offline-native-menu=' + $Menu) + $arguments }

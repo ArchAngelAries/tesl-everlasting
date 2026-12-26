@@ -33,7 +33,7 @@ No. Bethesda's servers held that data and they're gone. You can unlock everythin
 The Forgotten Hero, The Dark Brotherhood, Clockwork City and Isle of Madness (all 187 battles start), plus any story mods.
 
 **Are all cards working?**
-Every card in the game (1,718) has its full rules.
+Every card in the game (1,718) is playable. Some still have bugs, and player reports help find them.
 
 **Will it break my game?**
 It doesn't change game files. Remove the `TESLOffline` folders and the game is as it was. Back up `.offline-user-data`.

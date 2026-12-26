@@ -29,9 +29,19 @@ namespace OfflineEngine
             return !c.FromRuneBreak && !c.PlaySpecificCard && c.SpecificCard == null && c.Selectors != null && c.Selectors.Count > 0;
         }
 
+        // ENG-149: the native DrawAndPlayMultipleCards pushes one interrupt per card it found, naming that card (PlaySpecificCard, no
+        // selectors): Hannibal Traven's Last Gasp plays each learned action from the discard pile. Offered like a selected forced play.
+        private static bool IsSpecific(ServerEffectUtilities.CardInterruptContext c)
+        {
+            return !c.FromRuneBreak && c.PlaySpecificCard && c.SpecificCard != null;
+        }
+
+        // Cards offered from the discard pile go back there when they can't be played (not to the hand).
+        private static readonly List<ServerCard> fromDiscard = new List<ServerCard>();
+
         private static void ValidateContext(Simulation sim, ServerEffectUtilities.CardInterruptContext context)
         {
-            if (context == null || (!IsRune(context) && !IsSelected(context)))
+            if (context == null || (!IsRune(context) && !IsSelected(context) && !IsSpecific(context)))
                 throw new NotSupportedException("This card-draw interrupt kind is not restored."
                     + (context == null ? "" : " [rune " + context.FromRuneBreak + ", prophecy " + context.RequireProphecyToPlay + ", ignoreCost " + context.IgnoreManaCostRestrictions
                     + ", specific " + context.PlaySpecificCard + "/" + (context.SpecificCard == null ? "none" : context.SpecificCard.CardId + "@" + context.SpecificCard.CurrentGameZoneName)
@@ -118,11 +128,17 @@ namespace OfflineEngine
                 int handCount = sim.CardCatalog.FindCardCount(GameZoneName.Hand, player.NetId);
                 if (!context.FromRuneBreak)
                 {
-                    ServerCard pick = Pick(sim, context);
+                    ServerCard pick = IsSpecific(context) ? context.SpecificCard : Pick(sim, context);
                     if (pick != null && pick.OwnerNetId == player.NetId && !context.RequireProphecyToPlay)
                     {
                         if (pick.CurrentGameZoneType == GameZoneType.Deck || pick.CurrentGameZoneType == GameZoneType.Hand)
                             Offer(sim, turn, state, player, pick, context.AssetHash);
+                        else if (IsSpecific(context) && pick.CurrentGameZoneType == GameZoneType.Cemetery)
+                        {
+                            Offer(sim, turn, state, player, pick, context.AssetHash);
+                            fromDiscard.RemoveAll(delegate(ServerCard x) { return x == null || x.CurrentGameZoneType != GameZoneType.Prophecy; });
+                            if (!fromDiscard.Contains(pick)) fromDiscard.Add(pick);
+                        }
                     }
                     else if (pick != null && pick.OwnerNetId == player.NetId)
                     {
@@ -170,7 +186,8 @@ namespace OfflineEngine
                     if (!HasLegalPlay(sim, turn.CurrentCommandItem.CommandList, player))
                     {
                         turn.CurrentCommandItem = null;
-                        CardActions.ReturnToHand.StaticExecute(state, offered, offered, player, false, ForcedCardGoesOverHandLimit, false,
+                        if (fromDiscard.Remove(offered) && offered.HasSubtype(CardSubtype.Spell)) DecisionRestoration.ActionToCemetery(state, offered);
+                        else CardActions.ReturnToHand.StaticExecute(state, offered, offered, player, false, ForcedCardGoesOverHandLimit, false,
                             offered.FindOverrideOrDefaultAssetHash(CardFxAction.ActionMoveCard), false, false);
                     }
                 }

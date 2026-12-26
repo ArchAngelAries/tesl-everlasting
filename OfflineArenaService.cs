@@ -95,19 +95,21 @@ namespace OfflineEngine
                 return JsonUtility.ToJson(result); });
             services.Register("arena/purchaseArena", delegate(string m, string p, string body) {
                 Arena.PurchaseArenaRequest request = JsonUtility.FromJson<Arena.PurchaseArenaRequest>(body);
-                bool ok = false;
+                bool ok = false, shortOfCurrency = false;
                 if (request != null && (request.arenaType == Solo || request.arenaType == Versus) && content != null)
                     state.Mutate(delegate(OfflinePlayerStateData d) {
                         Arena.ArenaClientInstance current = Run(d, request.arenaType);
                         if (current != null && !current.isCompleted) return;
                         if (d.freeArena) { }   // F10 free arena entry (offline cheat)
-                        else if (request.currencyType == "tickets") { if (d.tickets < CostTickets) return; d.tickets -= CostTickets; }
-                        else { if (d.gold < CostGold) return; d.gold -= CostGold; }
+                        else if (request.currencyType == "tickets") { if (d.tickets < CostTickets) { shortOfCurrency = true; return; } d.tickets -= CostTickets; }
+                        else { if (d.gold < CostGold) { shortOfCurrency = true; return; } d.gold -= CostGold; }
                         Arena.ArenaClientInstance fresh = NewRun(request.arenaType);
                         if (request.arenaType == Versus) d.versusArena = fresh; else d.arena = fresh;
                         ok = true; });
                 Arena.PurchaseArenaResult result = new Arena.PurchaseArenaResult();
-                result.resultCode = ok ? ResultCode.Ok : ResultCode.ClientHttpErrorBadRequest; result.clientData = Client(state.Snapshot());
+                // ENG-96: short of tickets or gold, the original server answered OK with no new run; the client then opens its own
+                // ticket store page (SoloArena.HandleArenaPurchaseAttempt). A refusal made the client report a failed connection.
+                result.resultCode = ok || (shortOfCurrency && request.arenaType == Solo) ? ResultCode.Ok : ResultCode.ClientHttpErrorBadRequest; result.clientData = Client(state.Snapshot());
                 return JsonUtility.ToJson(result); });
             services.Register("arena/selectClassType", delegate(string m, string p, string body) {
                 Arena.SelectClassRequest request = JsonUtility.FromJson<Arena.SelectClassRequest>(body);

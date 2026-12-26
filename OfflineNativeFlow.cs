@@ -685,7 +685,7 @@ namespace OfflineEngine
                 }
                 if (arg.StartsWith("--tesl-offline-native-menu=labels:", StringComparison.Ordinal))
                 {   // any path of on-screen labels, e.g. labels:STORE|SPECIAL OFFERS (each step is captured)
-                    MenuLabels = arg.Substring("--tesl-offline-native-menu=labels:".Length).Split('|');
+                    MenuLabels = arg.Substring("--tesl-offline-native-menu=labels:".Length).Replace('_', ' ').Split('|');   // '_' = space (unquoted launcher arguments)
                     MenuButtonNames = new string[0];
                 }
                 if (arg == "--tesl-offline-native-menu=storebuy")

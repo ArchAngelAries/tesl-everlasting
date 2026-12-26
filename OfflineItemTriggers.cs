@@ -127,7 +127,17 @@ namespace OfflineEngine
             return false;
         }
 
-        private sealed class Found { public int Checks; public bool SameLane, OwnCopy; }
+        // ENG-149: true when one of the card's move triggers links the discard copy of the card that moved (IsDiscardCopy, Inciter:
+        // Hannibal Traven learns an action from its copy in the discard pile).
+        public static bool LinksInciterCopy(List<TriggeredEffect> triggers)
+        {
+            if (triggers == null) return false;
+            foreach (TriggeredEffect t in triggers)
+                if (t != null && t.TriggerType == EffectTriggerType.WhenCardMoveComplete && Scan(t).InciterCopy) return true;
+            return false;
+        }
+
+        private sealed class Found { public int Checks; public bool SameLane, OwnCopy, InciterCopy; }
 
         // A trigger's rule objects are shared, unchanging data (each card copies the references), so each is walked once.
         private static readonly Dictionary<TriggeredEffect, Found> scans = new Dictionary<TriggeredEffect, Found>(new SameObject<TriggeredEffect>());
@@ -162,6 +172,7 @@ namespace OfflineEngine
             if (lane != null && lane.OtherCard == CardRole.Self && !lane.UseItemOwner) found.SameLane = true;
             CardConditionals.IsDiscardCopy copy = o as CardConditionals.IsDiscardCopy;
             if (copy != null && copy.Role == CardRole.Self && copy.Check == CardConditionals.IsDiscardCopy.Requirement.Is) found.OwnCopy = true;
+            if (copy != null && copy.Role == CardRole.Inciter && copy.Check == CardConditionals.IsDiscardCopy.Requirement.Is) found.InciterCopy = true;
             CardEffectAction action = o as CardEffectAction;
             if (action != null && action.Action is CardActions.PlayCustomFx) fx = true;
             System.Collections.IEnumerable list = o as System.Collections.IEnumerable;

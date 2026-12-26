@@ -100,6 +100,7 @@ namespace OfflineEngine
 
         private static bool EndDiagnosticResults()
         {
+            OfflineNativeMatch.KeepWinOverRetry();   // ENG-90: a won battle keeps its results and ending
             if (OfflinePracticeSession.Enabled) return false;
             if (!IsDiagnostic) return true;
             UnityEngine.Debug.Log("OFFLINE BOARD: reached native results state; remote rewards/profile refreshes skipped; diagnostic exiting.");

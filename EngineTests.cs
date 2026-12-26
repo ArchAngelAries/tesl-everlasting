@@ -76,6 +76,8 @@ namespace OfflineEngine
                 StoryLaneRuleTests.Run(config, Test);
                 StartSummonTests.Run(config, output, Test);
                 TelvanniMagickaTests.Run(config, output, Test);
+                PuzzleLineTests.Run(config, output, Test);
+                StoryDeckTests.Run(config, output, Test);
                 DeathLaneTests.Run(config, Test);
                 MultiGroupActivateTests.Run(config, output, Test);
                 MultiGroupAiTests.Run(config, Test);
@@ -118,6 +120,7 @@ namespace OfflineEngine
                 ReportedMatchTests.Run(config, Test);   // ENG-144, ENG-145, ENG-146: player reports on 1.0.11
                 CheatPickerTests.Run(Test);   // ENG-143: the F10 pickers step over the copies of one card
                 ShackleTests.Run(config, Test);   // ENG-129
+                NeverScoredPlayTests.Run(config, Test);   // AI milestone 1: cards the AI never considered
                 ItemCandidateTests.Run(config, Test);   // AGT-10
                 SingletonDeckTests.Run(config, Test);   // ENG-82
                 ForcedSummonTargetTests.Run(config, Test);   // ENG-137
@@ -253,6 +256,7 @@ namespace OfflineEngine
                 }
                 ModPathTests.Run(config, Test, output);   // ENG-138: mod file paths stay inside the mod folder
                 StoryChoiceTests.Run(config, Test, output);   // last: they start real matches
+                RetryTests.Run(config, Test, output);
             }
             finally
             {

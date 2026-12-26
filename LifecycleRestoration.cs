@@ -179,7 +179,7 @@ namespace OfflineEngine
                         PresetDeck preset = deck.Decks.Find(delegate(PresetDeck x) { return x.Difficulty == item.Difficulty; }) ?? deck.Decks[0];
                         cards.Clear(); premiums.Clear();
                         // Preset recipes are NonSerialized in the shipped config: reconstruct when absent.
-                        List<DeckCardInfo> recipe = preset.Cards != null && preset.Cards.Count > 0 ? preset.Cards : OfflineAiDecks.Reconstruct(config, deck, preset);
+                        List<DeckCardInfo> recipe = preset.Cards != null && preset.Cards.Count > 0 ? preset.Cards : OfflineAiDecks.Reconstruct(config, deck, preset, scenario.ResourceId.UniqueName);
                         foreach (DeckCardInfo card in recipe)
                             for (int n = 0; n < card.Count; n++) { cards.Add(card.Id); premiums.Add(false); }
                     }
@@ -629,6 +629,7 @@ namespace OfflineEngine
             return intro;
         }
 
+        public static bool QuietWaitingConditions = true;
         private static bool PumpEffects(Simulation sim, TurnState turn)
         {
             ServerEffectUtilities.TriggerQueues queues = turn.EffectTriggerQueues;
@@ -654,7 +655,14 @@ namespace OfflineEngine
             // Continuous conditions must reflect the event before its queued consequence runs.
             // E.g. a broken Ward removes Prankster Mage's Guard before native AddCover tests Guard.
             OfflineAuraRestoration.Apply(state);
-            if (!ServerEffectUtilities.TestTriggerEffectConditions(state, context) || !ServerEffectUtilities.TestBeforeTargetingEffectConditions(state, context))
+            // ENG-145: while a prompt waits for the player this pump runs every tick, and the native condition tests write their
+            // result to the history each time (Covenant Oathman: "Endurance card in play" success, with its icon effect). The
+            // client replayed that icon on the card without end, so the card was always animating and the client never opened
+            // the choice (BoardInputController.Default_TestForForcedStates waits for the card to stop animating). The
+            // conditions are still tested while waiting, but only the first tests are reported.
+            ServerEffectUtilities.TriggerGameState tested = state;
+            if (QuietWaitingConditions && turn.Phase == TurnPhase.Interrupt && turn.CurrentCommandItem != null) tested.Log = null;
+            if (!ServerEffectUtilities.TestTriggerEffectConditions(tested, context) || !ServerEffectUtilities.TestBeforeTargetingEffectConditions(tested, context))
             { queues.Active.Dequeue(); OfflineExalt.AfterChoice(state, context); return true; }
             // Custom-card choices (original graphs): the native TestAndExecuteTriggeredEffectFromQueue runs the main group
             // (BuildCustomUiServerCards / BuildCustomUiCards fill CustomUICards), then the chosen CustomUiEffectGroup and

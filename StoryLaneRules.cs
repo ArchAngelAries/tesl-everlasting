@@ -35,6 +35,9 @@ namespace OfflineEngine
         private static readonly AttributeType[] Keywords = { AttributeType.Taunt, AttributeType.Deathtouch, AttributeType.Drain, AttributeType.Breakthrough,
             AttributeType.Charge, AttributeType.Regenerate };
         private static int[] items = new int[0], creaturesByCost = new int[0], animals = new int[0];
+        public static bool ZooAnimalSummons = true;   // ENG-128
+        // Tests: the Zoo lane's Animal pool (set it to one card for a known result; returns the previous pool).
+        public static int[] SwapZooAnimals(int[] pool) { int[] old = animals; animals = pool; return old; }
         private static Dictionary<int, List<int>> actionPool = new Dictionary<int, List<int>>();
         private static readonly Dictionary<int, int> championTurn = new Dictionary<int, int>();
         private static Dictionary<int, List<int>> creaturePool = new Dictionary<int, List<int>>();
@@ -296,8 +299,18 @@ namespace OfflineEngine
                 c.Summon(GameManager.Instance.GetCard(c.Inciter.CardId), c.Owner(c.Inciter), 1 - c.Index); }));
             Set(lanes, CardLaneType.Zoo, EnterHere(delegate(Lane c) {
                 if (!c.Here(c.Inciter) || animals.Length == 0 || c.Inciter.HasSubtype(CardSubtype.Animal)) return;
+                PlayerState keeper = c.Owner(c.Inciter);
+                List<ServerCard> before = c.Creatures(keeper, c.Index);
                 c.RunWithFx(new CardActions.TransformCard { CardReference = new EditorCardReference(animals[c.Gs.RandomGenerator.GenerateInRange(0, animals.Length - 1)]) },
-                    ZooFx == -1 ? c.Args.AssetHash : ZooFx, c.Inciter); }));
+                    ZooFx == -1 ? c.Args.AssetHash : ZooFx, c.Inciter);
+                // ENG-128: in the original the Animal a creature becomes here runs its own Summon (recording T8cdPm4_pg0, 2018, 11:28-11:40:
+                // Abecean Navigator played into the Zoo lane becomes Merchant's Camel, and the Camel's "look at the top three cards, draw
+                // one" choice opens). A transformation raises no Summon by itself (it sends the creature to Purgatory and creates the new
+                // card in its place), so it is raised here for the new Animal.
+                if (ZooAnimalSummons)
+                    foreach (ServerCard animal in c.Creatures(keeper, c.Index))
+                        if (!before.Contains(animal) && animal.HasSubtype(CardSubtype.Animal))
+                            ServerEffectUtilities.TriggerDirectEffectEvent(c.Gs, new ServerEffectUtilities.TriggerEvent(EffectTriggerType.Summon, animal, c.Gs.Players)); }));
             Set(lanes, CardLaneType.Inner_Fire, Item(EffectTriggerType.WhenCardDies, false, delegate(Lane c) {
                 if (c.Inciter == null || c.Inciter.BoardLaneIndex != c.Index || !c.Inciter.HasSubtype(CardSubtype.Creature)) return;
                 List<int> pool;

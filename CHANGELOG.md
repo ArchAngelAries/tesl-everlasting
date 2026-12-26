@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0.13 — Puzzles that start right, story opponents with fitting decks, and card fixes
+
+- **Puzzles:** seven puzzles now start with their right magicka and health (before: 1 magicka and the default health):
+  Arcanaeum Librarian, The Bigger They Are, Expert Opinion, Mobilized for War, Powering Up, Empress's New Recruits and
+  Battle Hardened. Corrected starting values:
+  Sun-in-Shadow (opponent health 14), Telvanni Initiation (7 magicka), Unite the Houses (40 magicka), Morag Tong
+  Aspirant (12 magicka) and Seeking Trouble (3 runes for you).
+- **Retry:** in story battles and puzzles, Retry starts the battle again. A battle you have already won keeps its
+  rewards and ending.
+- **Story opponents:** the game's files hold no card lists for most story opponents' decks. Those decks are now rebuilt
+  only from cards of their story's time, and from the creature type their name gives where there is one (the Tangled
+  Web opponent plays Spiders). They are still rebuilt decks, not the original lists.
+- **AI opponents:** the AI now also plays Betray cards, cards that open a choice, and cards with a hidden target. It
+  counts the cards it would lose to its own discard effects, and it plays Rising of Bones.
+- **Covenant Oathman:** you choose the item in your hand that gets +2/+2 again; the 1.0.12 stand-in, which picked
+  the most expensive item for you, is gone.
+- **Dark Rift:** its fifth use summons the Storm Atronach. Other supports with an after-use effect (Skyforge, Craglorn
+  Scavenger and others) now count the use only after it has finished.
+- **Hannibal Traven:** actions you cast while he is in play are now his to cast again with his Last Gasp.
+- **Zoo lane:** a creature that turns into an Animal in a Zoo lane runs its own Summon first, then the Animal's.
+- **Mushroom Tower:** an action played from your hand is offered Betray.
+- **Solo Arena:** without enough tickets or gold, the game opens the ticket page instead of a connection error.
+- **Mod cards:** a mod card made without a picture shows a blank picture instead of another card's.
+- **Source install:** Enable-Offline.ps1 and Launch-Offline.ps1 now copy the data folder beside the plugin, as the
+  release zips have it.
+
 ## 1.0.12 — Fixes for matches that could not go on, and for cards that did not show
 
 - **Mobilize:** a Recruit summoned by an item with Mobilize now appears in its lane, for you and for the AI, and you

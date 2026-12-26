@@ -109,6 +109,8 @@ function Copy-TeslBuild([string]$GameRoot, [string[]]$More = @()) {
             if ($hash -ne $expected) { throw ('Launch refused: the copy of ' + $dll + ' in the game folder differs from the build.') }
             $launched += [ordered]@{ Hash = $hash; Path = $to }
         }
+        # ENG-152: the main game also gets data/ beside the plugin; instances read the checkout through TESL_EVERLASTING_DEV.
+        if (!(Get-TeslInstance)) { Copy-TeslPluginData $GameRoot }
     } finally { $lock.Dispose() }
     $data = @(Get-TeslDataHashes $More); $id = [Guid]::NewGuid().ToString('N')
     Save-TeslJson ([ordered]@{
