@@ -21,7 +21,7 @@ namespace OfflineEngine
             }
             try
             {
-                string root = System.IO.Path.GetDirectoryName(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName);
+                string root = GameRoot();
                 string file = System.IO.Path.Combine(System.IO.Path.Combine(root, ".offline-user-data"), "launch.json");
                 bool reborn = System.IO.Directory.Exists(System.IO.Path.Combine(System.IO.Path.Combine(System.IO.Path.Combine(root, "BepInEx"), "plugins"), "TeslRebornPlugin"));
                 if (System.IO.File.Exists(file))
@@ -33,6 +33,16 @@ namespace OfflineEngine
                 return !reborn;
             }
             catch (Exception) { return false; }
+        }
+
+        // No Unity here yet, so macOS is recognised by its path separator (Proton and Wine report the Windows one).
+        private static string GameRoot()
+        {
+            if (System.IO.Path.DirectorySeparatorChar != '/')
+                return System.IO.Path.GetDirectoryName(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName);
+            string folder = typeof(OfflineAccessPatcher).Assembly.Location;   // <game>/BepInEx/patchers/TESLOffline/<file>
+            for (int up = 0; up < 4; up++) folder = System.IO.Path.GetDirectoryName(folder);
+            return folder;
         }
 
         public static void Patch(AssemblyDefinition assembly)

@@ -41,6 +41,9 @@ namespace OfflineEngine
             {
                 Keys(record, "asset_name", "file", "source_file", "script_offset", "script_length", "sha256", "name", "size");
                 string sourceFile = record.AsDictionary["source_file"].AsString;   // relative to the game folder (older manifests: absolute)
+                const string windowsData = "The Elder Scrolls Legends_Data/";
+                if (OfflinePaths.OnMac && sourceFile.StartsWith(windowsData, StringComparison.Ordinal))
+                    sourceFile = Path.Combine(UnityEngine.Application.dataPath, "Resources/Data/" + sourceFile.Substring(windowsData.Length));
                 string sourcePath = Path.GetFullPath(Path.IsPathRooted(sourceFile) ? sourceFile : Path.Combine(OfflinePaths.GameRoot(), sourceFile));
                 if (Path.GetFileName(sourcePath) != "resources.assets") throw new NotSupportedException("Resource-deck manifest must identify the original resources.assets.");
                 byte[] source;
@@ -64,6 +67,19 @@ namespace OfflineEngine
                         int candidate = (i + name.Length + 3) / 4 * 4 + 4;
                         payload = At(source, candidate, length, sha);
                         if (payload != null) offset = candidate;
+                    }
+                }
+                // The macOS build stores the same scripts with LF line ends; the audited hash is of the CRLF form.
+                if (payload == null && OfflinePaths.OnMac)
+                {
+                    byte[] name = Encoding.UTF8.GetBytes(asset);
+                    for (int i = Find(source, name, 0); i >= 0 && payload == null; i = Find(source, name, i + 1))
+                    {
+                        int start = (i + name.Length + 3) / 4 * 4 + 4;
+                        int stored = start > source.Length ? 0 : BitConverter.ToInt32(source, start - 4);
+                        if (stored < 16 || stored > length || (long)start + stored > source.Length) continue;
+                        byte[] windows = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(source, start, stored).Replace("\n", "\r\n"));
+                        if (windows.Length == length && Hash(windows) == sha) { payload = windows; offset = start; }
                     }
                 }
                 if (payload == null) throw new NotSupportedException(asset + " not found with its audited bytes in this install's resources.assets");

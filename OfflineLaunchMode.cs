@@ -15,6 +15,8 @@ namespace OfflineEngine
 
         public static string GameRoot()
         {
+            // Not Process.MainModule on macOS: Unity's Mono lists every loaded system library for it, which blocks the game.
+            if (OfflinePaths.OnMac) return OfflinePaths.GameRoot();
             return Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName);
         }
 
@@ -75,9 +77,14 @@ namespace OfflineEngine
                 if (a.StartsWith("--tesl-", StringComparison.OrdinalIgnoreCase)) continue;
                 args.Add(a.IndexOf(' ') >= 0 ? "\"" + a + "\"" : a);
             }
-            ProcessStartInfo start = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, string.Join(" ", args.ToArray()));
+            ProcessStartInfo start = new ProcessStartInfo(OfflinePaths.OnMac ? all[0] : Process.GetCurrentProcess().MainModule.FileName, string.Join(" ", args.ToArray()));
             start.WorkingDirectory = GameRoot();
             start.UseShellExecute = false;
+            if (OfflinePaths.OnMac)
+            {   // BepInEx is loaded through these variables (run_bepinex.sh); the mark says it is already loaded in this process
+                start.EnvironmentVariables.Remove("DOORSTOP_INITIALIZED");
+                start.EnvironmentVariables["DYLD_INSERT_LIBRARIES"] = Path.Combine(GameRoot(), "libdoorstop.dylib");
+            }
             UnityEngine.Debug.Log("OFFLINE LAUNCH: switching to " + mode + " mode; restarting");
             Process.Start(start);
             Process.GetCurrentProcess().Kill();
