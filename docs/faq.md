@@ -39,7 +39,9 @@ Every card in the game (1,718) is playable. Some still have bugs, and player rep
 It doesn't change game files. Remove the `TESLOffline` folders and the game is as it was. Back up `.offline-user-data`.
 
 **Mac, Linux, Steam Deck, mobile, consoles?**
-Windows only for now. The game is Windows-only on PC; Linux/Steam Deck with Proton may work but is untested.
+Our downloads are for Windows only. For the Mac version of the game there is a separate
+[`mac` branch](https://github.com/ArchAngelAries/tesl-everlasting/tree/mac), written and tested by a contributor. We don't have
+a Mac, so we have not tested it ourselves. Linux/Steam Deck with Proton may work but is untested.
 
 **Can I sell mods I make?**
 Yes, your own creations are yours (see [Licensing](LICENSING.md)). Selling TESL: Everlasting or TESL Forge themselves is

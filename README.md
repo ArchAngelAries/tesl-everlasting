@@ -85,6 +85,17 @@ More in [docs/screenshots](docs/screenshots).
   folder already has BepInEx (TESL Reborn installs it), use the "plugin only" download.
 - Optional: [TESL Forge](https://github.com/ArchAngelAries/tesl-forge) to make and manage mods.
 
+## Mac
+
+There is a separate **[`mac` branch](https://github.com/ArchAngelAries/tesl-everlasting/tree/mac)** for the Mac version of the game.
+Its Mac support was written and tested by a contributor, [msch128](https://github.com/msch128). Thank you!
+
+- **We don't have a Mac.** We have not tested this branch, and we can't promise that it works on your Mac.
+- The `main` branch and all our downloads are for Windows only.
+- There is no ready-made Mac download. It has to be built from that branch's source, and our building guide is written for
+  Windows.
+- If something goes wrong with it, open an issue here and say that you use the `mac` branch.
+
 ## Installation
 
 1. Back up the `.offline-user-data` folder in your game folder, if it exists.
