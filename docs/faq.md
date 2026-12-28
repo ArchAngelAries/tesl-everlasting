@@ -13,7 +13,16 @@ No. TESL: Everlasting works on its own, with no account, internet or server. If 
 [TESL-Reborn](https://tesl-reborn.com) is a separate community project for that, and the two coexist (F10 switches mode).
 
 **Can I play against my friends with it?**
-Not yet. TESL: Everlasting is offline against the in-game AI. For human-vs-human play, use TESL-Reborn. A self-hostable
+On the same home network, yes. Both players need the same version of TESL: Everlasting with the same mods, a finished
+tutorial and a deck of 50 to 100 cards.
+1. Start the game once, close it, set `Enabled = true` under `[LAN]` in `BepInEx\config\local.tesl.offline.cfg` on both PCs,
+   and start it again. If Windows Firewall asks, allow the game on **private** networks.
+2. Both wait in the main menu until the friend appears in the friends list, then press the crossed swords next to their name.
+   The match runs on the challenger's PC. There is no turn timer, and duels give no rewards or quest progress.
+3. If your friend does not appear, check that both PCs are on the same network (not a guest Wi-Fi), or put their IP address in
+   `FriendIp` in the same file.
+
+For play over the internet, use TESL-Reborn. A self-hostable
 community server for modded multiplayer (everyone with the same mods) is a long-term idea.
 
 **Can I use cheats or mods online?**

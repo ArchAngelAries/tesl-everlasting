@@ -20,7 +20,7 @@ namespace OfflineEngine
     // on the main thread exactly as GameNetworkManager.StartSinglePlayerMatch builds it,
     // but keyed by the matching requestId (the human SecretKey) and placed in the
     // manager's own _tcpServer/_embeddedMatchServer fields, so the original FixedUpdate
-    // drives it and EndConnectionToServer stops it. The listener binds loopback only.
+    // drives it and EndConnectionToServer stops it. The listener binds loopback only (a home network duel: OfflineLanMatch).
     // Rules: the engine restorations (as OfflinePracticeSession.Initialize) and, for the
     // story tutorial chapters, TutorialScenarioRules.Prepare for campaignData.scenarioName.
     public static class OfflineNativeMatch
@@ -48,7 +48,7 @@ namespace OfflineEngine
         private static readonly ManualResetEvent settled = new ManualResetEvent(false);
         private static bool engineInstalled;
         private static bool teardownRequested;
-        private static IDisposable scope;
+        internal static IDisposable scope;
         private static OfflineDeckCatalog.Entry defaultDeck;
 
         public static Simulation CurrentSimulation { get; private set; }
@@ -131,6 +131,11 @@ namespace OfflineEngine
         private static string Add(string method, string path, string body)
         {
             Matching.ClientMatchRequest request = JsonUtility.FromJson<Matching.ClientMatchRequest>(body);
+            if (OfflineLan.Instance != null)
+            {
+                if (request != null && request.matchType == Matching.IMatchType.Challenge) return OfflineLan.Instance.Challenge(request);
+                OfflineLan.Instance.Forget();
+            }
             Matching.ClientMatchRequestResult result = new Matching.ClientMatchRequestResult();
             lock (gate)
             {
@@ -181,6 +186,7 @@ namespace OfflineEngine
 
         private static string Cancel(string method, string path, string body)
         {
+            if (OfflineLan.Instance != null) OfflineLan.Instance.Forget();
             // A server started for this request but never joined is torn down on the main thread.
             lock (gate) { pending = null; reservedId = null; ready = null; pushReady = null; teardownRequested = true; }
             return JsonUtility.ToJson(new HTTPUtils.BaseResult { resultCode = ResultCode.Ok });
@@ -779,7 +785,7 @@ namespace OfflineEngine
         internal static bool EnoughCards(int cards, int attributes, int min, int tri)
         { return cards >= (attributes > 2 ? (tri > 0 ? tri : 75) : (min > 0 ? min : 50)); }
 
-        private static Deck PlayerDeck(long deckId)
+        internal static Deck PlayerDeck(long deckId)
         {
             OfflinePlayerStateData d = state.Snapshot();
             SparkleServices.Inventory.Deck saved = d.decks.Find(delegate(SparkleServices.Inventory.Deck x) { return x.id == deckId; });
@@ -829,7 +835,7 @@ namespace OfflineEngine
             return scenario.ResourceId.UniqueName == "Default" || (arena && (scenario.AiOpponent == null || scenario.AiOpponent.resourceId == UniqueResourceId.GetInvalid().Id));
         }
 
-        private static PlayerDescription Describe(GameConfiguration config, Scenario scenario, PlayerType type, Deck chosen, bool arena)
+        internal static PlayerDescription Describe(GameConfiguration config, Scenario scenario, PlayerType type, Deck chosen, bool arena)
         {
             GameManager manager = GameManager.Instance;
             Deck selected = manager.SelectedDeck, opponent = manager.AiOpponentSelectedDeck;

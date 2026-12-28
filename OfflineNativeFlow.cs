@@ -125,6 +125,7 @@ namespace OfflineEngine
             OfflineNativeKitChoice.Install(harmony);    // ENG-20 N6 choice window
             OfflineNativeKitSettings.Install(harmony);  // ENG-20 N4 settings rows
             OfflineFairPlay.Install(harmony);
+            if (!diagnostic && renderFolder == null) OfflineLan.Install(harmony, (BepInEx.BaseUnityPlugin)host, OfflineLocalServices.Instance);
             OfflineEmotes.Install(harmony, host);
             OfflineBoards.Install(harmony);
             OfflineMusic.Install(harmony, host);

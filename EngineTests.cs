@@ -138,6 +138,7 @@ namespace OfflineEngine
                 EverlastingHost.RunTests(Test);   // installed extensions' own tests
                 OfflineModTests.Run(config, Test, output);
                 ModBoardFrameTests.Run(config, Test);   // ENG-118: board-safe art frame for new mod cards
+                OfflineLanTests.Run(Test);   // home network play: who may connect, and names from the network
                 ForgeRulesTests.Run(config, Test);   // FRG-10/11/12: Forge rule-editor cards (fixtures/mods/forge-rules-test)
                 NativeUiTests.Run(config, Test, output);
                 NativeUiTests.RunKit(config, Test, output);

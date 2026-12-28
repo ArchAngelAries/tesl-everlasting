@@ -10,6 +10,7 @@ namespace OfflineEngine
     // in-game AI only. Everything offline runs against loopback services and a loopback match server, so an offline session
     // can never meet a human. This is the tripwire behind that design: if a client that has the offline engine loaded ever
     // starts a match connection to a non-loopback host, the game is force-closed before the connection is made.
+    // The one exception: a home network duel (OfflineLan, off by default) with the friend whose challenge was accepted.
     // Normal online launches (without --tesl-offline-native) never load the offline engine, so they are unaffected.
     public static class OfflineFairPlay
     {
@@ -61,7 +62,7 @@ namespace OfflineEngine
         public static bool AttemptConnectionPrefix(GameNetworkManager __instance)
         {
             string host = AccessTools.Field(typeof(GameNetworkManager), "_hostServer").GetValue(__instance) as string;
-            if (IsLocal(host)) return true;
+            if (IsLocal(host) || OfflineLan.IsFriend(host)) return true;
             Blocked++;
             Debug.LogError("OFFLINE FAIR PLAY: a remote match server (" + host + ") was requested while the offline engine (cheats, mods) is loaded. "
                 + "Offline features are for play against the in-game AI only; the game is closing.");

@@ -44,7 +44,8 @@ Please read it before you install or use either one.
   you see) and graphics options. No cheats and no gameplay changes ever load in an online launch.
 - **Anti-cheat:** if a client with the offline engine or cheat code tries to connect to a remote match (another player's
   game or a match server), TESL: Everlasting's *OfflineFairPlay* check **force-closes the game**. This is deliberate and
-  cannot be switched off in the mod.
+  cannot be switched off in the mod. The only connection it lets through is a home network duel (off by default) with the
+  friend whose challenge was accepted; the F10 match cheats do not work in it.
 - This applies to humans and to AI agents/LLMs alike: no cheating against other players by anyone, ever. Please respect
   other communities' servers and rules.
 
