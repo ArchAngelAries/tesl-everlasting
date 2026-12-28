@@ -144,7 +144,7 @@ namespace OfflineEngine
                 OfflineGoldStoreTests.Run(config, Test);
                 StoryRelockTests.Run(Test);
                 ArenaBossTests.Run(config, Test);
-                ArenaLadderTests.Run(Test);   // ENG-116: every Solo Arena opponent open, boss last
+                ArenaLadderTests.Run(config, Test);   // ENG-116: every Solo Arena opponent open, boss last; a card pick after every win
                 ArenaAvatarTests.Run(config, Test);   // ENG-121: an arena coin's opponent is the match's opponent
                 ArenaDeckListTests.Run(config, output, Test);   // AGT-12: arena opponents' card lists
                 DeckCheatTests.Run(config, Test);   // ENG-30: F10 take a chosen card from your deck

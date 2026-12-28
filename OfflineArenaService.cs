@@ -16,6 +16,7 @@ namespace OfflineEngine
     //   offers: 3 cards of one rarity (Common 70% / Rare 20% / Epic 7% / Legendary 3%) in the
     //   class colours + Neutral; match 9 is a boss scenario; one lane per match is a random
     //   supported special lane, the other Field; rewards scale with wins (gold, gems, packs).
+    // After every win the player adds one of three more cards to the deck (OwesPick).
     public static class OfflineArenaService
     {
         public const int CostGold = 150, CostTickets = 1, Picks = 30, Matches = 9, MaxLosses = 3, VersusMaxWins = 7; // VersusArena.MaxVersusArenaWins_
@@ -90,6 +91,10 @@ namespace OfflineEngine
         public static void Register(OfflineLocalServices services, OfflinePlayerState state)
         {
             services.Register("arena/fetchActiveArenaInstances", delegate {
+                // The first fetch can come before Publish; entering the arena fetches again.
+                Arena.ArenaClientInstance solo = Run(state.Snapshot());
+                if (content != null && OwesPick(solo) && solo.phase == Arena.ArenaPhase.MatchSelection)
+                    state.Mutate(delegate(OfflinePlayerStateData d) { NextLadderPick(Run(d)); });
                 Arena.FetchArenaIntancesResult result = new Arena.FetchArenaIntancesResult();
                 result.resultCode = ResultCode.Ok; result.clientData = Client(state.Snapshot());
                 return JsonUtility.ToJson(result); });
@@ -129,7 +134,8 @@ namespace OfflineEngine
                     Arena.ArenaClientInstance run = Run(d, request.arenaType);
                     if (run == null || run.phase != Arena.ArenaPhase.CardSelection || !run.cardSelectionTypeHashes.Contains(request.cardTypeHash)) return;
                     run.cardTypeHashes.Add(request.cardTypeHash); run.premiums.Add(false);
-                    if (run.cardTypeHashes.Count >= Picks) { run.phase = Arena.ArenaPhase.MatchSelection; run.cardSelectionTypeHashes = new List<int>(); run.matches = run.arenaType == Versus ? VersusMatches() : Ladder(); }
+                    if (run.matches != null && run.matches.Count > 0) NextLadderPick(run);   // a pick after a win: the ladder stays
+                    else if (run.cardTypeHashes.Count >= Picks) { run.phase = Arena.ArenaPhase.MatchSelection; run.cardSelectionTypeHashes = new List<int>(); run.matches = run.arenaType == Versus ? VersusMatches() : Ladder(); }
                     else run.cardSelectionTypeHashes = Offer(run);
                     ok = true; });
                 Arena.SelectCardResult result = new Arena.SelectCardResult();
@@ -161,6 +167,22 @@ namespace OfflineEngine
         {
             Arena.ArenaClientInstance run = type == Versus ? d.versusArena : d.arena;
             return run != null && run.arenaType == (type == Versus ? Versus : Solo) ? run : null;
+        }
+
+        // Solo Arena: after every win the player adds 1 of 3 cards to the deck, as in the original game. The deck must hold the
+        // drafted cards plus one per beaten opponent, so picks a run saved by an older version missed are offered too.
+        public static bool OwesPick(Arena.ArenaClientInstance run)
+        {
+            return run != null && run.arenaType == Solo && !run.isCompleted && run.matches != null && run.matches.Count > 0
+                && run.cardTypeHashes.Count < Picks + run.matches.FindAll(delegate(Arena.ArenaClientMatch m) { return m != null && m.wins > 0; }).Count;
+        }
+
+        // Offers the next owed card, or goes back to the opponents.
+        private static void NextLadderPick(Arena.ArenaClientInstance run)
+        {
+            bool owes = OwesPick(run);
+            run.cardSelectionTypeHashes = owes ? Offer(run) : new List<int>();
+            run.phase = owes ? Arena.ArenaPhase.CardSelection : Arena.ArenaPhase.MatchSelection;
         }
 
         private static Arena.ArenaClientDataStruct Client(OfflinePlayerStateData d)
