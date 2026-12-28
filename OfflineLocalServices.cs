@@ -88,8 +88,10 @@ namespace OfflineEngine
                 refresh.resultCode = ResultCode.Ok; refresh.timeToRefresh = 86400; refresh.sessionToken = token;
                 return JsonUtility.ToJson(refresh); });
             // Presence refreshes every time_to_expire/2 seconds; 0 would re-post continuously.
-            Register("beampresence/v1/presence", delegate { return "{\"message\":\"ok\",\"code\":200,\"response\":{\"time_to_expire\":3600}}"; });
+            Register("beampresence/v1/presence", delegate { return PresenceOk; });
         }
+
+        internal const string PresenceOk = "{\"message\":\"ok\",\"code\":200,\"response\":{\"time_to_expire\":3600}}";
 
         public static Handler TypedDefault(string typeName)
         {
