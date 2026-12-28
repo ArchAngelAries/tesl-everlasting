@@ -8,8 +8,33 @@ namespace OfflineEngine
     // HandleOpponentCoinPressed accept any coin with canSelect); the boss opens only when the other eight are won (IsBossLocked).
     public static class ArenaLadderTests
     {
-        public static void Run(Action<string, Action> test)
+        public static void Run(SPTESL.GameConfiguration config, Action<string, Action> test)
         {
+            test("arena-ladder-one-card-pick-per-win", delegate {
+                OfflineArenaService.Publish(config);
+                System.Reflection.MethodInfo next = HarmonyLib.AccessTools.Method(typeof(OfflineArenaService), "NextLadderPick");
+                Arena.ArenaClientInstance run = (Arena.ArenaClientInstance)HarmonyLib.AccessTools.Method(typeof(OfflineArenaService), "NewRun").Invoke(null, new object[] { OfflineArenaService.Solo });
+                run.selectedClassTypeHash = run.potentialClassTypeHashes[0]; run.phase = Arena.ArenaPhase.MatchSelection;
+                Require(!OfflineArenaService.OwesPick(run), "A run without opponents owes a pick.");
+                for (int i = 0; i < OfflineArenaService.Picks; i++) run.cardTypeHashes.Add(1);
+                for (int i = 0; i < 9; i++) run.matches.Add(new Arena.ArenaClientMatch { orderIndex = i });
+                OfflinePlayerStateData d = new OfflinePlayerStateData(); d.arena = run;
+                OfflineArenaService.RecordResult(d, 3, false);
+                Require(!OfflineArenaService.OwesPick(run), "A loss gave a pick.");
+                OfflineArenaService.RecordResult(d, 3, true); OfflineArenaService.RecordResult(d, 5, true);   // two wins, no pick yet: an older save
+                for (int pick = 0; pick < 2; pick++)
+                {
+                    Require(OfflineArenaService.OwesPick(run), "Pick " + pick + " is not owed.");
+                    next.Invoke(null, new object[] { run });
+                    Require(run.phase == Arena.ArenaPhase.CardSelection && run.cardSelectionTypeHashes.Count == 3, "Pick " + pick + " did not offer three cards.");
+                    run.cardTypeHashes.Add(run.cardSelectionTypeHashes[0]);
+                }
+                next.Invoke(null, new object[] { run });
+                Require(run.phase == Arena.ArenaPhase.MatchSelection && run.cardSelectionTypeHashes.Count == 0 && run.matches.Count == 9 && run.matches[3].completed,
+                    "The ladder did not continue after the last pick.");
+                run.arenaType = OfflineArenaService.Versus; run.cardTypeHashes.Clear();
+                Require(!OfflineArenaService.OwesPick(run), "Versus Arena owes a pick.");
+            });
             test("arena-ladder-every-opponent-open-boss-last", delegate {
                 OfflinePlayerStateData d = NewRun(true);
                 List<Arena.ArenaClientMatch> m = d.arena.matches;
